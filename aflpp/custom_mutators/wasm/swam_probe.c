@@ -1,5 +1,7 @@
 #include "swam_probe.h"
 
+#include "binaryen_table_ops.h"
+
 #define SWAM_MARKER_BEFORE "__swam_marker_before"
 #define SWAM_MARKER_AFTER "__swam_marker_after"
 #define SWAM_BULK_SEGMENT_NAME "__swam_bulk_seg"
@@ -31,6 +33,7 @@ static BinaryenType swam_valtype_to_binaryen(SwamValType vt) {
         case SWAM_VALTYPE_F32: return BinaryenTypeFloat32();
         case SWAM_VALTYPE_F64: return BinaryenTypeFloat64();
         case SWAM_VALTYPE_V128: return BinaryenTypeVec128();
+        case SWAM_VALTYPE_FUNCREF: return BinaryenTypeFuncref();
         default: return BinaryenTypeInt32();
     }
 
@@ -52,6 +55,7 @@ static BinaryenExpressionRef swam_make_dummy_value(BinaryenModuleRef mod, SwamVa
         case SWAM_VALTYPE_F32: return BinaryenConst(mod, BinaryenLiteralFloat32(1.0f));
         case SWAM_VALTYPE_F64: return BinaryenConst(mod, BinaryenLiteralFloat64(1.0));
         case SWAM_VALTYPE_V128: return swam_make_v128_const(mod);
+        case SWAM_VALTYPE_FUNCREF: return BinaryenRefNull(mod, BinaryenTypeFuncref());
         default: return BinaryenConst(mod, BinaryenLiteralInt32(0x42));
     }
 
@@ -179,9 +183,6 @@ static BinaryenExpressionRef swam_build_base_address(BinaryenModuleRef mod,
         return swam_make_index_const(mod, 0, is_memory64);
     }
 
-    /* OVERFLOW: base = 2^N - W, represented as a negative signed constant.
-       With a static offset of W, the mathematical effective address is 2^N
-       while a buggy modular computation wraps to 0. */
     if (scenario->wrap == SWAM_WRAP_OVERFLOW) {
         if (is_memory64) {
             return swam_make_index_const(mod,
@@ -266,6 +267,73 @@ static BinaryenExpressionRef swam_build_base_address(BinaryenModuleRef mod,
 
 }
 
+static BinaryenExpressionRef swam_build_table_index(BinaryenModuleRef mod,
+                                                    const SwamScenario* scenario,
+                                                    const char* table_name) {
+
+    if (mod == NULL) return NULL;
+    if (scenario == NULL || table_name == NULL) {
+        return swam_make_i32_const(mod, 0);
+    }
+
+    BinaryenExpressionRef size = BinaryenTableSize(mod, table_name);
+    BinaryenType size_type =
+      (size != NULL) ? BinaryenExpressionGetType(size) : BinaryenTypeInt32();
+    bool is_table64 = (size_type == BinaryenTypeInt64());
+
+    BinaryenOp div_u_op = is_table64 ? BinaryenDivUInt64() : BinaryenDivUInt32();
+    BinaryenOp sub_op = is_table64 ? BinaryenSubInt64() : BinaryenSubInt32();
+    BinaryenOp add_op = is_table64 ? BinaryenAddInt64() : BinaryenAddInt32();
+
+    BinaryenExpressionRef one = swam_make_index_const(mod, 1, is_table64);
+    BinaryenExpressionRef two = swam_make_index_const(mod, 2, is_table64);
+    BinaryenExpressionRef inner = NULL;
+
+    switch (scenario->layout) {
+        case SWAM_LAYOUT_INTERIOR:
+            inner = BinaryenBinary(mod, div_u_op, size, two);
+            break;
+        case SWAM_LAYOUT_BOUNDARY:
+            inner = BinaryenBinary(mod, sub_op, size, one);
+            break;
+        case SWAM_LAYOUT_OOB:
+        default:
+            inner = size;
+            break;
+    }
+
+    if (is_table64 && scenario->wrap == SWAM_WRAP_OVERFLOW && inner != NULL) {
+        BinaryenExpressionRef wrap_base =
+          BinaryenConst(mod, BinaryenLiteralInt64((int64_t)0x100000000LL));
+        return BinaryenBinary(mod, add_op, wrap_base, inner);
+    }
+
+    return inner ? inner : swam_make_index_const(mod, 0, is_table64);
+
+}
+
+static BinaryenExpressionRef swam_build_table_delta(BinaryenModuleRef mod,
+                                                    const SwamScenario* scenario,
+                                                    const char* table_name) {
+
+    if (mod == NULL) return NULL;
+    if (scenario == NULL || table_name == NULL) {
+        return swam_make_i32_const(mod, 1);
+    }
+
+    BinaryenExpressionRef size = BinaryenTableSize(mod, table_name);
+    BinaryenType size_type =
+      (size != NULL) ? BinaryenExpressionGetType(size) : BinaryenTypeInt32();
+    bool is_table64 = (size_type == BinaryenTypeInt64());
+
+    if (is_table64 && scenario->wrap == SWAM_WRAP_OVERFLOW) {
+        return BinaryenConst(mod, BinaryenLiteralInt64((int64_t)0x100000001LL));
+    }
+
+    return swam_make_index_const(mod, 1, is_table64);
+
+}
+
 static BinaryenExpressionRef swam_build_marker_set(BinaryenModuleRef mod,
                                                    const char* marker_name,
                                                    uint32_t scenario_id) {
@@ -294,6 +362,7 @@ static BinaryenExpressionRef swam_build_target_op(BinaryenModuleRef mod,
                                                   const SwamScenario* scenario,
                                                   BinaryenIndex addr_local_idx,
                                                   const char* mem_name,
+                                                  const char* table_name,
                                                   bool is_memory64) {
 
     BinaryenExpressionRef ptr = NULL;
@@ -301,12 +370,23 @@ static BinaryenExpressionRef swam_build_target_op(BinaryenModuleRef mod,
     BinaryenType ptr_type = is_memory64 ? BinaryenTypeInt64() : BinaryenTypeInt32();
     BinaryenType value_type = BinaryenTypeInt32();
     uint32_t static_offset = 0U;
+    BinaryenType table_index_type = BinaryenTypeInt32();
+    bool is_table64 = false;
 
     if (scenario == NULL) return BinaryenNop(mod);
 
     value_type = swam_valtype_to_binaryen(scenario->value_type);
     static_offset =
       (scenario->wrap == SWAM_WRAP_OVERFLOW) ? scenario->access_width : 0U;
+
+    if (table_name != NULL) {
+        BinaryenExpressionRef table_size = BinaryenTableSize(mod, table_name);
+        if (table_size != NULL &&
+            BinaryenExpressionGetType(table_size) == BinaryenTypeInt64()) {
+            table_index_type = BinaryenTypeInt64();
+            is_table64 = true;
+        }
+    }
 
     switch (scenario->op_class) {
         case SWAM_OPCLASS_LOAD:
@@ -469,6 +549,53 @@ static BinaryenExpressionRef swam_build_target_op(BinaryenModuleRef mod,
                                       swam_make_index_const(mod, 0, is_memory64),
                                       swam_make_index_const(mod, 1, is_memory64),
                                       mem_name);
+        case SWAM_OPCLASS_TABLE_GET:
+            if (table_name == NULL) return BinaryenNop(mod);
+            return BinaryenDrop(mod,
+                                BinaryenTableGet(mod,
+                                                 table_name,
+                                                 BinaryenLocalGet(mod,
+                                                                  addr_local_idx,
+                                                                  table_index_type),
+                                                 BinaryenTypeFuncref()));
+        case SWAM_OPCLASS_TABLE_SET:
+            if (table_name == NULL) return BinaryenNop(mod);
+            return BinaryenTableSet(mod,
+                                    table_name,
+                                    BinaryenLocalGet(mod,
+                                                     addr_local_idx,
+                                                     table_index_type),
+                                    swam_make_dummy_value(mod,
+                                                          scenario->value_type));
+        case SWAM_OPCLASS_TABLE_GROW:
+            if (table_name == NULL) return BinaryenNop(mod);
+            return BinaryenDrop(
+              mod,
+              BinaryenTableGrow(mod,
+                                table_name,
+                                swam_make_dummy_value(mod, scenario->value_type),
+                                BinaryenLocalGet(mod, addr_local_idx, table_index_type)));
+        case SWAM_OPCLASS_TABLE_FILL: {
+            if (table_name == NULL) return BinaryenNop(mod);
+            BinaryenExpressionRef expr = swam_BinaryenTableFill(
+              mod,
+              table_name,
+              BinaryenLocalGet(mod, addr_local_idx, table_index_type),
+              swam_make_dummy_value(mod, scenario->value_type),
+              swam_make_index_const(mod, 1, is_table64));
+            return expr ? expr : BinaryenNop(mod);
+        }
+        case SWAM_OPCLASS_TABLE_COPY: {
+            if (table_name == NULL) return BinaryenNop(mod);
+            BinaryenExpressionRef expr = swam_BinaryenTableCopy(
+              mod,
+              table_name,
+              table_name,
+              BinaryenLocalGet(mod, addr_local_idx, table_index_type),
+              BinaryenLocalGet(mod, addr_local_idx, table_index_type),
+              swam_make_index_const(mod, 1, is_table64));
+            return expr ? expr : BinaryenNop(mod);
+        }
         default:
             return BinaryenNop(mod);
     }
@@ -488,6 +615,7 @@ BinaryenExpressionRef swam_build_probe(BinaryenModuleRef mod,
                                        const SwamScenario* scenario,
                                        BinaryenIndex addr_local_idx,
                                        const char* mem_name,
+                                       const char* table_name,
                                        bool is_memory64) {
 
     BinaryenExpressionRef children[4];
@@ -500,12 +628,25 @@ BinaryenExpressionRef swam_build_probe(BinaryenModuleRef mod,
     children[0] = swam_build_marker_set(mod, SWAM_MARKER_BEFORE, scenario->id);
     children[1] = BinaryenLocalSet(mod,
                                    addr_local_idx,
-                                   swam_build_base_address(mod,
-                                                           scenario,
-                                                           mem_name,
-                                                           is_memory64));
+                                   (scenario->op_class == SWAM_OPCLASS_TABLE_GET ||
+                                    scenario->op_class == SWAM_OPCLASS_TABLE_SET ||
+                                    scenario->op_class == SWAM_OPCLASS_TABLE_GROW ||
+                                    scenario->op_class == SWAM_OPCLASS_TABLE_FILL ||
+                                    scenario->op_class == SWAM_OPCLASS_TABLE_COPY)
+                                     ? ((scenario->op_class == SWAM_OPCLASS_TABLE_GROW)
+                                          ? swam_build_table_delta(mod, scenario, table_name)
+                                          : swam_build_table_index(mod, scenario, table_name))
+                                     : swam_build_base_address(mod,
+                                                               scenario,
+                                                               mem_name,
+                                                               is_memory64));
     children[2] =
-      swam_build_target_op(mod, scenario, addr_local_idx, mem_name, is_memory64);
+      swam_build_target_op(mod,
+                           scenario,
+                           addr_local_idx,
+                           mem_name,
+                           table_name,
+                           is_memory64);
     children[3] = swam_build_marker_set(mod, SWAM_MARKER_AFTER, scenario->id);
 
     return BinaryenBlock(mod, NULL, children, 4, BinaryenTypeNone());

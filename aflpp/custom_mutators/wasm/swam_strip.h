@@ -7,8 +7,6 @@
 extern "C" {
 #endif
 
-/* Walk all functions in the module and replace any global.set instructions
-   targeting SWAM marker globals with nop instructions. */
 void swam_strip_markers(BinaryenModuleRef mod);
 
 #ifdef __cplusplus

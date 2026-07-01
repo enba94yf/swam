@@ -2,21 +2,6 @@
 
 #include <string.h>
 
-/* Built-in runtime profiles.
-   Sources: official documentation + empirical testing.
-
-   | Runtime      | MVP | THREADS | SIMD | BULK | MEM64 | MULTI_MEM | IPC  |
-   |--------------|-----|---------|------|------|-------|-----------|------|
-   | wasm3        |  Y  |    N    |  N   |  Y   |   N   |     N     | shm  |
-   | wamr         |  Y  |    Y    |  Y   |  Y   |   Y   |     N     | shm  |
-   | wasmtime     |  Y  |    Y    |  Y   |  Y   |   Y   |     Y     | shm  |
-   | wasmer       |  Y  |    Y    |  Y   |  Y   |   N   |     N     | shm  |
-   | wasm-interp  |  Y  |    Y    |  Y   |  Y   |   Y   |     Y     | shm  |
-   | v8           |  Y  |    Y    |  Y   |  Y   |   Y   |     Y     | file |
-   | jsc          |  Y  |    Y    |  Y   |  Y   |   N   |     N     | file |
-   | spidermonkey |  Y  |    Y    |  Y   |  Y   |   N   |     N     | file |
-*/
-
 static const SwamOpClass wasm3_excluded_opclasses[] = {
     SWAM_OPCLASS_BULK_INIT,
 };
@@ -121,6 +106,11 @@ uint32_t swam_opclass_required_proposal(SwamOpClass op_class) {
         case SWAM_OPCLASS_LOAD:
         case SWAM_OPCLASS_STORE:
         case SWAM_OPCLASS_MEMORY_GROW:
+        case SWAM_OPCLASS_TABLE_GET:
+        case SWAM_OPCLASS_TABLE_SET:
+        case SWAM_OPCLASS_TABLE_GROW:
+        case SWAM_OPCLASS_TABLE_FILL:
+        case SWAM_OPCLASS_TABLE_COPY:
             return SWAM_PROPOSAL_MVP;
 
         case SWAM_OPCLASS_ATOMIC_LOAD:

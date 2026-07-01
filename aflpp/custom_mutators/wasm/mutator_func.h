@@ -171,6 +171,16 @@ typedef struct wasm_mutator {
     uint32_t     operator_cnt;
     uint32_t     br_target_cnt;
     uint32_t     call_target_cnt;
+    uint32_t     outline_cnt;
+    uint32_t     clone_cnt;
+    uint32_t     local_intro_cnt;
+    uint32_t     control_wrap_cnt;
+    uint32_t     frag_insert_cnt;
+    uint32_t     call_wrap_cnt;
+    uint32_t     gconst_cnt;
+    uint32_t     block_sm_cnt;
+    uint32_t     ifsel_cnt;
+    uint32_t     loop_wrap_cnt;
 
     /* SWAM exploit state */
     uint32_t     swam_last_scenario_id;      /* scenario ID used in previous exploit iteration */
@@ -223,6 +233,16 @@ u32 wasm_branch_target_mutate(wasm_mutator_t* data, BinaryenModuleRef mod);
 u32 wasm_interest_values_mutate(wasm_mutator_t* data, BinaryenModuleRef mod);
 u32 wasm_call_target_function_mutate(wasm_mutator_t* data, BinaryenModuleRef mod);
 u32 wasm_splicing_mutate(wasm_mutator_t* data, BinaryenModuleRef mod_1, BinaryenModuleRef mod_2, list_t* fragment_pool);
+u32 wasm_outline_mutate(wasm_mutator_t* data, BinaryenModuleRef mod);
+u32 wasm_clone_function_mutate(wasm_mutator_t* data, BinaryenModuleRef mod);
+u32 wasm_local_intro_mutate(wasm_mutator_t* data, BinaryenModuleRef mod);
+u32 wasm_control_wrap_mutate(wasm_mutator_t* data, BinaryenModuleRef mod);
+u32 wasm_fragment_insert_mutate(wasm_mutator_t* data, BinaryenModuleRef mod);
+u32 wasm_call_wrap_mutate(wasm_mutator_t* data, BinaryenModuleRef mod);
+u32 wasm_const_to_global_mutate(wasm_mutator_t* data, BinaryenModuleRef mod);
+u32 wasm_block_split_merge_mutate(wasm_mutator_t* data, BinaryenModuleRef mod);
+u32 wasm_if_select_rewrite_mutate(wasm_mutator_t* data, BinaryenModuleRef mod);
+u32 wasm_bounded_loop_wrap_mutate(wasm_mutator_t* data, BinaryenModuleRef mod);
 
 /* helper related */
 void wasm_reset_name_grp(wasm_mutator_t* data);

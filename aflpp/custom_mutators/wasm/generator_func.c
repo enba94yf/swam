@@ -1,36 +1,17 @@
 #include "mutator_func.h"
 #include "safe_alloc.h"
 
-/*
-    Randomly generate an instruction sequence which produces `result` on top of stack, and
-    this function is mainly intended for generating the control-flow skeleton of the inst-
-    ruction sequence.
-    NOTE that any input parameter type should be converted to local before CALLING TO THIS
-    FUNCTION, just for simplicity.
-    @param data:        global wasm mutator state.
-    @param mod:         global wasm module representation.
-    @param result:      the needed output result type.
-    @param local_cxt:   the local variables that are maintained during generation.
-    @param label_cxt:   the labels that are introduced by structured control instructions.
-    @param depth:       maximum recursion depth.
-    @return:            the generated instruction sequence.
-*/
 BinaryenExpressionRef wasm_generate_instr_seqs_top_level(wasm_mutator_t* data, BinaryenModuleRef mod, BinaryenType result, 
                                                          list_t* local_cxt, list_t* label_cxt, s32 depth) {
     
     afl_state_t* afl = data->afl;
     result = wasm_simplify_type(result);
 
-    // if we reach to the end of recursive generation, call `wasm_generate_instr_seqs_base_case`
-    // function to generate the flesh and blood for us.
     if (depth <= 0) {
         return wasm_generate_instr_seqs_base_case(data, mod, result, local_cxt, label_cxt, 3);
     }
 
-    // otherwise we generate a block to contain all sub-block(/loop/if)s that we gonna generate
-    // in a recursive manner.
     
-    // come up with a block label first and add it to the labelCxt.
     char* top_label_str = wasm_find_available_name(data);
 
     labelCxt* top_cxt = calloc(1, sizeof(labelCxt));
@@ -52,8 +33,6 @@ BinaryenExpressionRef wasm_generate_instr_seqs_top_level(wasm_mutator_t* data, B
     u32 num_results = BinaryenTypeArity(result), num_subs = 0, num_locals = 0;
     if (num_results >= 1) {
 
-        // if the result type consists of multiple value types, decompose it into subtypes
-        // and each subtype will be produced by corresponding sub-block(/loop/if).
         results = malloc(sizeof(BinaryenType) * num_results);
         if (!results) {
             goto oom;
@@ -74,8 +53,6 @@ BinaryenExpressionRef wasm_generate_instr_seqs_top_level(wasm_mutator_t* data, B
 
             if (move_steps > 0) {
 
-                // if we produce values on top of stack, save produced values into local variables
-                // since Binaryen cannot handle stacky code properly.
                 local_idx = local_cxt->element_total_count;
 
                 if (!SAFE_REALLOC_ARRAY(tmp_locals, num_locals, u32) ||
@@ -97,18 +74,15 @@ BinaryenExpressionRef wasm_generate_instr_seqs_top_level(wasm_mutator_t* data, B
 
             }
 
-            // select one of the structured instructions as constructor.
             u32 selected = rand_below(afl, 3);
             BinaryenExpressionRef new_expr = NULL;
             if (selected == 0) {
 
-                // use block as constructor.
                 new_expr = wasm_generate_instr_seqs_top_level(data, mod, sub_type, local_cxt, 
                                                               label_cxt, depth - 1);
 
             } else if (selected == 1) {
 
-                // use loop as constructor.
                 char* sub_label_str = wasm_find_available_name(data);
 
                 labelCxt* sub_cxt = calloc(1, sizeof(labelCxt));
@@ -129,7 +103,6 @@ BinaryenExpressionRef wasm_generate_instr_seqs_top_level(wasm_mutator_t* data, B
 
             } else if (selected == 2) {
 
-                // use if-statement as constructor.
                 BinaryenExpressionRef cond_expr = wasm_generate_instr_seqs_top_level(data, mod, BinaryenTypeInt32(),
                                                                                      local_cxt, label_cxt, depth - 1);
                 BinaryenExpressionRef true_expr = wasm_generate_instr_seqs_top_level(data, mod, sub_type, local_cxt,
@@ -157,8 +130,6 @@ BinaryenExpressionRef wasm_generate_instr_seqs_top_level(wasm_mutator_t* data, B
 
     } else {
 
-        // if the result type is BinaryenTypeNone, then try to make things easier
-        // by generating only one structured instruction.
         if (!SAFE_REALLOC_ARRAY(block_expr, num_subs, BinaryenExpressionRef)) {
             goto oom;
         }
@@ -166,14 +137,12 @@ BinaryenExpressionRef wasm_generate_instr_seqs_top_level(wasm_mutator_t* data, B
         u32 selected = rand_below(afl, 3);
         if (selected == 0) {
 
-            // use block as constructor.
             BinaryenExpressionRef sub_expr = wasm_generate_instr_seqs_top_level(data, mod, BinaryenTypeNone(), local_cxt,
                                                                                 label_cxt, depth - 1);
             block_expr[num_subs++] = sub_expr;
 
         } else if (selected == 1) {
 
-            // use loop as constructor.
             char* sub_label_str = wasm_find_available_name(data);
 
             labelCxt* sub_cxt = calloc(1, sizeof(labelCxt));
@@ -191,7 +160,6 @@ BinaryenExpressionRef wasm_generate_instr_seqs_top_level(wasm_mutator_t* data, B
 
         } else if (selected == 2) {
 
-            // use if-statement as constructor.
             BinaryenExpressionRef cond_expr = wasm_generate_instr_seqs_top_level(data, mod, BinaryenTypeInt32(), local_cxt,
                                                                                  label_cxt, depth - 1);
             BinaryenExpressionRef true_expr = wasm_generate_instr_seqs_top_level(data, mod, BinaryenTypeNone(), local_cxt,
@@ -272,20 +240,6 @@ cleanup:
 
 }
 
-/*
-    Randomly generate an instruction sequence which produces `result` on top of stack, and
-    different from above function, this function is mainly intended for generating actual 
-    instructions instead of control-flow skeleton.
-    NOTE that any input parameter type should be converted to local before CALLING TO THIS
-    FUNCTION, just for simplicity.
-    @param data:        global wasm mutator state.
-    @param mod:         global wasm module representation.
-    @param result:      the needed output result type.
-    @param local_cxt:   the local variables that are maintained during generation.
-    @param label_cxt:   the labels that are introduced by structured control instructions.
-    @param depth:       maximum recursion depth. (must be greater than 0)
-    @return:            the generated instruction sequence.
-*/
 BinaryenExpressionRef wasm_generate_instr_seqs_base_case(wasm_mutator_t* data, BinaryenModuleRef mod, BinaryenType result, 
                                                          list_t* local_cxt, list_t* label_cxt, s32 depth) {
 
@@ -297,13 +251,11 @@ BinaryenExpressionRef wasm_generate_instr_seqs_base_case(wasm_mutator_t* data, B
     if (depth <= 0) {
 
         if (num_results >= 1 && rand_below(afl, 2)) {
-            // try local/global variable get instruction first.
             bool use_local = rand_below(afl, 2);
             result_expr = wasm_generate_one_local_global_get(afl, mod, result, local_cxt, label_cxt, use_local, depth);
             if (result_expr) return result_expr;
         }
 
-        // otherwise, try instructions with stack-operating type () -> (result).
         u32 selected_grp_idx = (u32)-1;
         u32 num_grps = data->num_instr_grps;
 
@@ -342,19 +294,16 @@ BinaryenExpressionRef wasm_generate_instr_seqs_base_case(wasm_mutator_t* data, B
     }
 
     if (rand_below(afl, 2) == 0) {
-        // try call instruction with 50% possibility.
         result_expr = wasm_generate_one_call(data, mod, result, local_cxt, label_cxt, depth);
         if (result_expr) return result_expr;
     }
 
     if (rand_below(afl, 5) == 0) {
-        // try call_indirect instruction with 20% possibility.
         result_expr = wasm_generate_one_call_indirect(data, mod, result, local_cxt, label_cxt, depth);
         return result_expr;
     }
 
     if (rand_below(afl, 8) == 0) {
-        // try control-flow transfer instruction with 12.5% possibility.
         result_expr = wasm_generate_one_control_transfer(data, mod, result, local_cxt, label_cxt, depth);
         if (result_expr) return result_expr;
     }
@@ -362,14 +311,12 @@ BinaryenExpressionRef wasm_generate_instr_seqs_base_case(wasm_mutator_t* data, B
     if (num_results >= 1) {
 
         if (rand_below(afl, 5) == 0) {
-            // try local/global get instruction with 20% possibility.
             bool use_local = rand_below(afl, 2);
             result_expr = wasm_generate_one_local_global_get(afl, mod, result, local_cxt, label_cxt, use_local, depth);
             if (result_expr) return result_expr;
         }
 
         if (rand_below(afl, 5) == 0) {
-            // try local.tee instruction with 20% possibility.
             result_expr = wasm_generate_one_local_tee(data, mod, result, local_cxt, label_cxt, depth);
             if (result_expr) return result_expr;
         }
@@ -377,7 +324,6 @@ BinaryenExpressionRef wasm_generate_instr_seqs_base_case(wasm_mutator_t* data, B
     } else {
 
         if (rand_below(afl, 5) == 0) {
-            // try local/global variable set instruction with 20% possibility.
             bool use_local = rand_below(afl, 2);
             result_expr = wasm_generate_one_local_global_set(data, mod, local_cxt,
                                                              label_cxt, use_local,
@@ -387,7 +333,6 @@ BinaryenExpressionRef wasm_generate_instr_seqs_base_case(wasm_mutator_t* data, B
 
     }
 
-    // if all above methods fail, try default recursive tree generation.
     if (num_results >= 2) {
 
         BinaryenType* results_arr = malloc(sizeof(BinaryenType) * num_results);
@@ -481,17 +426,6 @@ BinaryenExpressionRef wasm_generate_instr_seqs_base_case(wasm_mutator_t* data, B
 
 }
 
-/*
-    Construct one local/global variable set instruction, may or may not introduce a new
-    local/global variable.
-    @param data:        global wasm mutator state.
-    @param mod:         global wasm module representation.
-    @param local_cxt:   the local variables that are maintained during generation.
-    @param label_cxt:   the labels that are introduced by structured control instructions.
-    @param use_local:   whether use local variable or not.
-    @param depth:       maximum recursion depth.
-    @return:            the generated local/global.set instruction.
-*/
 BinaryenExpressionRef wasm_generate_one_local_global_set(wasm_mutator_t* data, BinaryenModuleRef mod, list_t* local_cxt, list_t* label_cxt,
                                                          bool use_local, s32 depth) {
 
@@ -502,7 +436,6 @@ BinaryenExpressionRef wasm_generate_one_local_global_set(wasm_mutator_t* data, B
 
         if ((local_cxt->element_total_count == 0) || (rand_below(afl, 5) == 0)) {
 
-            // introduce a new local variable and add it to local context.
             u32 local_idx = local_cxt->element_total_count;
             u32 num_types = rand_below(afl, 3) + 1;
             
@@ -568,7 +501,6 @@ BinaryenExpressionRef wasm_generate_one_local_global_set(wasm_mutator_t* data, B
             
         } else {
 
-            // randomly pick one local variable and set its value.
             u32 local_idx = (u32)-1;
             BinaryenType local_type = BinaryenTypeNone();
             LIST_FOREACH(local_cxt, localCxt, {
@@ -631,7 +563,6 @@ BinaryenExpressionRef wasm_generate_one_local_global_set(wasm_mutator_t* data, B
 
         if (!has_mutable || rand_below(afl, 5) == 0) {
 
-            // introduce a new global variable.
             u32 global_idx = BinaryenGetNumGlobals(mod);
             int len = snprintf(NULL, 0, "%u", global_idx);
             char* global_name = calloc(len + 1, sizeof(char));
@@ -707,12 +638,10 @@ BinaryenExpressionRef wasm_generate_one_local_global_set(wasm_mutator_t* data, B
 
         } else {
 
-            // randomly pick one global variable and set its value.
             u32 selected = 0;
             BinaryenGlobalRef cur_global = NULL;
             BinaryenType global_type = BinaryenTypeNone();
 
-            // First, check if there's at least one mutable global to avoid infinite loop
             u32 num_globals = BinaryenGetNumGlobals(mod);
             bool has_mutable_global = false;
             for (u32 i = 0; i < num_globals; i++) {
@@ -723,7 +652,6 @@ BinaryenExpressionRef wasm_generate_one_local_global_set(wasm_mutator_t* data, B
                 }
             }
 
-            // If no mutable globals exist, return NULL to skip this mutation
             if (!has_mutable_global || num_globals == 0) {
                 return NULL;
             }
@@ -779,17 +707,6 @@ BinaryenExpressionRef wasm_generate_one_local_global_set(wasm_mutator_t* data, B
 
 }
 
-/*
-    Construct one control flow transfer instruction, depending on the instruction type, we
-    may or may not need to produce the result type.
-    @param data:        global wasm mutator state.
-    @param mod:         global wasm module representation.
-    @param result:      the needed output result type.
-    @param local_cxt:   the local variables that are maintained during generation.
-    @param label_cxt:   the labels that are introduced by structured control instructions.
-    @param depth:       maximum recursion depth.
-    @return:            the generated control flow transfer instruction.
-*/
 BinaryenExpressionRef wasm_generate_one_control_transfer(wasm_mutator_t* data, BinaryenModuleRef mod, BinaryenType result, list_t* local_cxt,
                                                          list_t* label_cxt, s32 depth) {
 
@@ -895,7 +812,6 @@ BinaryenExpressionRef wasm_generate_one_control_transfer(wasm_mutator_t* data, B
                         data, mod, results[ind], local_cxt, label_cxt, depth - 1);
                 }
 
-                // the branch condition expression should be generated after value expressions.
                 BinaryenExpressionRef cond_expr = wasm_generate_instr_seqs_base_case(
                     data, mod, BinaryenTypeInt32(), local_cxt, label_cxt, depth - 1);
 
@@ -922,8 +838,6 @@ BinaryenExpressionRef wasm_generate_one_control_transfer(wasm_mutator_t* data, B
 
     } else if (selected == 2) {
 
-        // come up with a default branch target label first, then find all labels having
-        // the same result type as default label.
         const char*  default_label_name = NULL;
         BinaryenType default_label_type = BinaryenTypeNone();
         if (label_cxt->element_total_count) {
@@ -976,7 +890,6 @@ BinaryenExpressionRef wasm_generate_one_control_transfer(wasm_mutator_t* data, B
                         data, mod, label_types[ind], local_cxt, label_cxt, depth - 1);
                 }
 
-                // the branch condition expression should be generated after value expressions.
                 BinaryenExpressionRef cond_expr = wasm_generate_instr_seqs_base_case(
                     data, mod, BinaryenTypeInt32(), local_cxt, label_cxt, depth - 1);
 
@@ -1016,17 +929,6 @@ BinaryenExpressionRef wasm_generate_one_control_transfer(wasm_mutator_t* data, B
 
 }
 
-/*
-    Construct one local variable tee instruction with `result` result type. we require
-    exact match for any result type (i.e. no `TupleExtract` involved). 
-    @param data:        global wasm mutator state.
-    @param mod:         global wasm module representation.
-    @param result:      the needed output result type.
-    @param local_cxt:   the local variables that are maintained during generation.
-    @param label_cxt:   the labels that are introduced by structured control instructions.
-    @param depth:       maximum recursion depth.
-    @return:            the generated local.tee instruction.
-*/
 BinaryenExpressionRef wasm_generate_one_local_tee(wasm_mutator_t* data, BinaryenModuleRef mod, BinaryenType result, list_t* local_cxt,
                                                   list_t* label_cxt, s32 depth) {
 
@@ -1066,7 +968,6 @@ BinaryenExpressionRef wasm_generate_one_local_tee(wasm_mutator_t* data, Binaryen
 
         if (local_idx == (u32)-1) {
 
-            // could not find one matching local variable, create one and add it to local context.
             local_idx = local_cxt->element_total_count;
 
             localCxt* cur_local = calloc(1, sizeof(localCxt));
@@ -1098,19 +999,6 @@ BinaryenExpressionRef wasm_generate_one_local_tee(wasm_mutator_t* data, Binaryen
 
 }
 
-/*
-    Construct one local/global variable get instruction with `result` result type. For
-    result type that contains multiple value types, we require exact match. For result
-    type that contains only one value type, we consider `TupleExtract` if needed. 
-    @param afl:         global afl state.
-    @param mod:         global wasm module representation.
-    @param result:      the needed output result type.
-    @param local_cxt:   the local variables that are maintained during generation.
-    @param label_cxt:   the labels that are introduced by structured control instructions.
-    @param use_local:   whether use local variable or not.
-    @param depth:       maximum recursion depth.
-    @return:            the generated local/global.get instruction.
-*/
 BinaryenExpressionRef wasm_generate_one_local_global_get(afl_state_t* afl, BinaryenModuleRef mod, BinaryenType result, list_t* local_cxt,
                                                          list_t* label_cxt, bool use_local, s32 depth) {
 
@@ -1257,24 +1145,12 @@ BinaryenExpressionRef wasm_generate_one_local_global_get(afl_state_t* afl, Binar
 
 }
 
-/*
-    Construct one function call instruction with `result` result type,
-    if can not find one such function, return NULL.
-    @param data:        global wasm mutator state.
-    @param mod:         global wasm module representation.
-    @param result:      the needed output result type.
-    @param local_cxt:   the local variables that are maintained during generation.
-    @param label_cxt:   the labels that are introduced by structured control instructions.
-    @param depth:       maximum recursion depth.
-    @return:            the generated call instruction.
-*/
 BinaryenExpressionRef wasm_generate_one_call(wasm_mutator_t* data, BinaryenModuleRef mod, BinaryenType result, list_t* local_cxt,
                                              list_t* label_cxt, s32 depth) {
     
     afl_state_t* afl = data->afl;
     BinaryenExpressionRef result_expr = NULL;
 
-    // see if we can use one direct function call to get things done.
     u32 matches = 0;
     BinaryenFunctionRef* matched_funcs = NULL;
     matches = wasm_find_matching_funcs(mod, BinaryenTypeNone(), result, &matched_funcs, true);
@@ -1328,24 +1204,12 @@ BinaryenExpressionRef wasm_generate_one_call(wasm_mutator_t* data, BinaryenModul
 
 }
 
-/*
-    Construct one call_indirect instruction with `result` result type.
-    @param data:        global wasm mutator state.
-    @param mod:         global wasm module representation.
-    @param result:      the needed output result type.
-    @param local_cxt:   the local variables that are maintained during generation.
-    @param label_cxt:   the labels that are introduced by structured control instructions.
-    @param depth:       maximum recursion depth.
-    @return:            the generated call_indirect instruction.
-*/
 BinaryenExpressionRef wasm_generate_one_call_indirect(wasm_mutator_t* data, BinaryenModuleRef mod, BinaryenType result, list_t* local_cxt,
                                                       list_t* label_cxt, s32 depth) {
     
     afl_state_t* afl = data->afl;
     BinaryenExpressionRef result_expr = NULL;
 
-    // generate a call_indirect instruction, this may introduce run-time
-    // error since we know nothing about the actual function being called.
     u32 num_params = rand_below(afl, 5) + 1;
     BinaryenType* params = malloc(sizeof(BinaryenType) * num_params);
     BinaryenExpressionRef* params_expr =
@@ -1422,18 +1286,6 @@ BinaryenExpressionRef wasm_generate_one_call_indirect(wasm_mutator_t* data, Bina
 
 }
 
-/*
-    Construct one brand-new instruction given the information in
-    instruction type, the corresponding child nodes are supplied
-    by the `child` parameter.
-    @param afl:       global afl state.
-    @param mod:       global wasm module representation.
-    @param new_instr: stores necessary information for construct-
-                      ing a new instruction.
-    @param child:     the corresponding child nodes.
-    @param size:      the number of child nodes.
-    @return:          newly-created Wasm instruction.
-*/
 BinaryenExpressionRef wasm_generate_one_simple_expr(afl_state_t* afl, BinaryenModuleRef mod, InstrTy new_instr, 
                                                     BinaryenExpressionRef* child, BinaryenIndex size) {
 
@@ -1441,7 +1293,6 @@ BinaryenExpressionRef wasm_generate_one_simple_expr(afl_state_t* afl, BinaryenMo
     BinaryenExpressionId  id = new_instr.expr_id;
     if (id == BinaryenLoadId()) {
 
-        // if current module doesn't have any memory inside it, create one.
         if (!BinaryenHasMemory(mod)) wasm_set_memory(afl, mod, false);
         
         BinaryenExpressionRef child_expr = NULL;
@@ -1457,7 +1308,6 @@ BinaryenExpressionRef wasm_generate_one_simple_expr(afl_state_t* afl, BinaryenMo
 
     } else if (id == BinaryenStoreId()) {
 
-        // if current module doesn't have any memory inside it, create one.
         if (!BinaryenHasMemory(mod)) wasm_set_memory(afl, mod, false);
         
         BinaryenExpressionRef ptr_child = NULL, val_child = NULL;
@@ -1563,14 +1413,12 @@ BinaryenExpressionRef wasm_generate_one_simple_expr(afl_state_t* afl, BinaryenMo
 
     } else if (id == BinaryenMemorySizeId()) {
 
-        // if current module doesn't have any memory inside it, create one.
         if (!BinaryenHasMemory(mod)) wasm_set_memory(afl, mod, false);
         
         new_expr = BinaryenMemorySize(mod, NULL, false);
 
     } else if (id == BinaryenMemoryGrowId()) {
 
-        // if current module doesn't have any memory inside it, create one.
         if (!BinaryenHasMemory(mod)) wasm_set_memory(afl, mod, false);
 
         BinaryenExpressionRef child_expr = NULL;
@@ -1708,7 +1556,6 @@ BinaryenExpressionRef wasm_generate_one_simple_expr(afl_state_t* afl, BinaryenMo
 
     } else if (id == BinaryenSIMDLoadId()) {
 
-        // if current module doesn't have any memory inside it, create one.
         if (!BinaryenHasMemory(mod)) wasm_set_memory(afl, mod, false);
 
         BinaryenIndex align_rand;
@@ -1737,7 +1584,6 @@ BinaryenExpressionRef wasm_generate_one_simple_expr(afl_state_t* afl, BinaryenMo
 
     } else if (id == BinaryenSIMDLoadStoreLaneId()) {
 
-        // if current module doesn't have any memory inside it, create one.
         if (!BinaryenHasMemory(mod)) wasm_set_memory(afl, mod, false);
         
         uint8_t lane_index;
@@ -1781,7 +1627,6 @@ BinaryenExpressionRef wasm_generate_one_simple_expr(afl_state_t* afl, BinaryenMo
 
     } else if (id == BinaryenMemoryInitId()) {
 
-        // if current module doesn't have any memory or data segment, create one.
         if (!BinaryenHasMemory(mod) || !BinaryenGetNumMemorySegments(mod))
             wasm_set_memory(afl, mod, true);
 
@@ -1806,7 +1651,6 @@ BinaryenExpressionRef wasm_generate_one_simple_expr(afl_state_t* afl, BinaryenMo
 
     } else if (id == BinaryenDataDropId()) {
 
-        // if current module doesn't have any data segments, create some.
         if (!BinaryenGetNumMemorySegments(mod)) wasm_set_memory(afl, mod, true);
 
         BinaryenIndex seg_ind = rand_below(afl, BinaryenGetNumMemorySegments(mod));
@@ -1819,7 +1663,6 @@ BinaryenExpressionRef wasm_generate_one_simple_expr(afl_state_t* afl, BinaryenMo
 
     } else if (id == BinaryenMemoryCopyId()) {
 
-        // if current module doesn't have any memory inside it, create one.
         if (!BinaryenHasMemory(mod)) wasm_set_memory(afl, mod, false);
         
         BinaryenExpressionRef dst_expr = NULL, src_expr = NULL, size_expr = NULL;
@@ -1837,7 +1680,6 @@ BinaryenExpressionRef wasm_generate_one_simple_expr(afl_state_t* afl, BinaryenMo
 
     } else if (id == BinaryenMemoryFillId()) {
 
-        // if current module doesn't have any memory inside it, create one.
         if (!BinaryenHasMemory(mod)) wasm_set_memory(afl, mod, false);
 
         BinaryenExpressionRef dst_expr = NULL, val_expr = NULL, size_expr = NULL;
@@ -1877,8 +1719,6 @@ BinaryenExpressionRef wasm_generate_one_simple_expr(afl_state_t* afl, BinaryenMo
 
     } else if (id == BinaryenRefFuncId()) {
 
-        // Binaryen IR can be worked on without needing to think about 
-        // declaring function references.
         const char* func_name = NULL;
         BinaryenIndex func_idx = rand_below(afl, BinaryenGetNumFunctions(mod));
         BinaryenFunctionRef func = BinaryenGetFunctionByIndex(mod, func_idx);
@@ -1902,10 +1742,8 @@ BinaryenExpressionRef wasm_generate_one_simple_expr(afl_state_t* afl, BinaryenMo
 
         }
 
-        // if we could not find a matching table, create one.
         if (target_table == NULL) {
 
-            // come up with a table name.
             BinaryenIndex table_name_int = BinaryenGetNumTables(mod);
             int len = snprintf(NULL, 0, "%u", table_name_int);
             char* table_name = calloc(len + 1, sizeof(char));
@@ -1943,10 +1781,8 @@ BinaryenExpressionRef wasm_generate_one_simple_expr(afl_state_t* afl, BinaryenMo
 
         }
 
-        // if we could not find a matching table, create one.
         if (target_table == NULL) {
 
-            // come up with a table name.
             BinaryenIndex table_name_int = BinaryenGetNumTables(mod);
             int len = snprintf(NULL, 0, "%u", table_name_int);
             char* table_name = calloc(len + 1, sizeof(char));
@@ -1975,7 +1811,6 @@ BinaryenExpressionRef wasm_generate_one_simple_expr(afl_state_t* afl, BinaryenMo
         BinaryenTableRef target_table = NULL;
         if (!BinaryenGetNumTables(mod)) {
 
-            // come up with a table name.
             BinaryenIndex table_name_int = BinaryenGetNumTables(mod);
             int len = snprintf(NULL, 0, "%u", table_name_int);
             char* table_name = calloc(len + 1, sizeof(char));
@@ -2011,10 +1846,8 @@ BinaryenExpressionRef wasm_generate_one_simple_expr(afl_state_t* afl, BinaryenMo
 
         }
 
-        // if we could not find a matching table, create one.
         if (target_table == NULL) {
 
-            // come up with a table name.
             BinaryenIndex table_name_int = BinaryenGetNumTables(mod);
             int len = snprintf(NULL, 0, "%u", table_name_int);
             char* table_name = calloc(len + 1, sizeof(char));

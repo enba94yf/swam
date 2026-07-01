@@ -7,8 +7,6 @@
 #define SWAM_MARKER_BEFORE "__swam_marker_before"
 #define SWAM_MARKER_AFTER  "__swam_marker_after"
 
-/* Reuse the mutator's existing Binaryen child access helpers so stripping
-   remains correct even if a previously injected probe block is moved around. */
 BinaryenIndex wasm_get_children_expr(BinaryenExpressionRef parent,
                                      BinaryenExpressionRef** child);
 void wasm_set_children_expr(BinaryenExpressionRef parent,

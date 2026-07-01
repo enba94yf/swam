@@ -18,7 +18,7 @@ typedef void afl_state_t;
 extern uint32_t rand_below(afl_state_t *afl, uint32_t limit);
 #endif
 
-/* Per-scenario statistics. */
+
 typedef struct {
     uint32_t n_selected;
     uint32_t n_reached;
@@ -27,11 +27,11 @@ typedef struct {
 } SwamScenarioStats;
 
 struct SwamScheduler {
-    SwamScenarioStats *stats;   /* array of size num_scenarios */
+    SwamScenarioStats *stats;   
     uint32_t           num_scenarios;
-    uint64_t           total_selected; /* sum of all n_selected */
-    uint32_t           proposals_mask; /* active proposal filter */
-    const SwamRuntimeProfile *profile; /* optional runtime-specific exclusions */
+    uint64_t           total_selected; 
+    uint32_t           proposals_mask; 
+    const SwamRuntimeProfile *profile; 
 };
 
 static uint32_t swam_scheduler_rand_below(void *afl, uint32_t limit) {
@@ -93,7 +93,7 @@ void swam_scheduler_set_profile(SwamScheduler *sched,
 
 }
 
-/* Check if scenario (1-based ID) passes the proposal filter. */
+
 static bool swam_scenario_passes_filter(const SwamScheduler *sched,
                                         uint32_t scenario_id) {
 
@@ -138,7 +138,7 @@ uint32_t swam_scheduler_select(SwamScheduler *sched, void *afl) {
 
     if (sched == NULL || sched->num_scenarios == 0U) return 1U;
 
-    /* Try all never-selected scenarios first, with random tie-breaking. */
+    
     for (uint32_t i = 0; i < sched->num_scenarios; i++) {
         if (!swam_scenario_passes_filter(sched, i + 1U)) continue;
         if (sched->stats[i].n_selected != 0U) continue;
@@ -152,10 +152,6 @@ uint32_t swam_scheduler_select(SwamScheduler *sched, void *afl) {
 
     if (best_count > 0U) return best_idx + 1U;
 
-    /* ε-greedy (ε=0.1): with probability 1/10, pick a random active scenario
-       instead of UCB1.  Breaks phase-locking on small catalogs where many
-       scenarios converge to nearly identical UCB1 scores and one wins
-       deterministically for thousands of consecutive iterations.  */
     {
         uint32_t active = swam_scheduler_active_count(sched);
         if (active > 0U && swam_scheduler_rand_below(afl, 10U) == 0U) {
@@ -217,7 +213,7 @@ uint32_t swam_scheduler_select(SwamScheduler *sched, void *afl) {
     }
 
     if (best_count == 0U) {
-        /* All scenarios suppressed -- fall back to uniform random among active. */
+        
         uint32_t active = swam_scheduler_active_count(sched);
 
         if (active == 0U) return 0U;

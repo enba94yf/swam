@@ -5,13 +5,6 @@
 
 extern "C" {
 
-/* Safe wrapper around BinaryenModuleRead that catches C++ exceptions.
-   Binaryen can throw exceptions when parsing invalid or unsupported WASM
-   features (e.g., "control flow inputs are not supported yet"). Since
-   we're fuzzing, we want to gracefully handle these cases rather than
-   crashing the fuzzer.
-
-   Returns NULL if parsing fails for any reason (invalid input or exception). */
 BinaryenModuleRef safe_BinaryenModuleRead(char* input, size_t inputSize) {
     try {
         return BinaryenModuleRead(input, inputSize);
@@ -34,8 +27,6 @@ BinaryenModuleRef safe_BinaryenModuleRead(char* input, size_t inputSize) {
     }
 }
 
-/* Safe wrapper around BinaryenModuleAllocateAndWrite that catches exceptions
-   during serialization. */
 int safe_BinaryenModuleAllocateAndWrite(BinaryenModuleRef module,
                                         BinaryenModuleAllocateAndWriteResult* result) {
     try {

@@ -1,11 +1,10 @@
 # SWAM
 
-This artifact contains the SWAM build of AFL++ and a Wasm custom mutator.
+This artifact contains the prototype implementation of SWAM.
 
 ## Dependencies
 
-The Wasm custom mutator requires the Binaryen C API (`binaryen-c.h`,
-`libbinaryen.so`).
+The Wasm custom mutator requires the Binaryen C API (`binaryen-c.h`, `libbinaryen.so`).
 
 ## Build
 
@@ -29,6 +28,11 @@ export AFL_CUSTOM_MUTATOR_ONLY=1
 ./aflpp/afl-fuzz -i seeds -o out -- ./target @@
 ```
 
-More documentation:
+## More documentation
 - [aflpp/custom_mutators/wasm/README.md](aflpp/custom_mutators/wasm/README.md)
 - [aflpp/custom_mutators/wasm/BINARYEN_DEPENDENCY.md](aflpp/custom_mutators/wasm/BINARYEN_DEPENDENCY.md)
+- [scripts/README.md](scripts/README.md)
+- [spec/README.md](spec/README.md)
+- [tools/DIFF_PIPELINE.md](tools/DIFF_PIPELINE.md)
+- Benchmarks: `benchmarks/`
+- Baselines: `baselines/`

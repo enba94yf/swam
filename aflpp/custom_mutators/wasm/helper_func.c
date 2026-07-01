@@ -1,9 +1,6 @@
 #include "mutator_func.h"
 #include "safe_alloc.h"
 
-/* Binaryen can represent multi-value types. In fuzzing scenarios, a malformed
-   module might lead to unexpectedly large arities; avoid VLAs and guard
-   allocations. */
 static int wasm_alloc_type_vec(BinaryenIndex n, BinaryenType **out) {
 
     *out = NULL;
@@ -24,13 +21,6 @@ static int wasm_alloc_expr_vec(BinaryenIndex n, BinaryenExpressionRef **out) {
 
 }
 
-/*
-    Given an integer array, perform a random shuffle using the Fisher-Yates
-    algorithm.
-    @param afl: global afl state.
-    @param arr: original array waited for shuffling.
-    @param n:   size of the array.
-*/
 void fisher_yates_shuffle(afl_state_t* afl, u32 arr[], size_t n) {
 
     /* Nothing to shuffle for arrays of size 0 or 1. Avoids n == 0 underflow. */
@@ -49,19 +39,8 @@ void fisher_yates_shuffle(afl_state_t* afl, u32 arr[], size_t n) {
 }
 
 
-/*
-    Given a ExpressionRef AST node, retrieve its ExpressionRef children list.
-    @param parent: parent AST node.
-    @param child:  children AST nodes, the caller function is responsible for 
-                   passing in a pointer to BinaryenExpressionRef* type and free
-                   memory allocated in this function.
-    @return:       the numbder of children expression node.
-*/
 BinaryenIndex wasm_get_children_expr(BinaryenExpressionRef parent, BinaryenExpressionRef** child) {
 
-    /* Defensive check: if parent is NULL, return 0 children to prevent
-       crashes in the caller. This can happen when a function has no body
-       or when child nodes are legitimately NULL (e.g., optional else branch). */
     if (!parent) {
         *child = NULL;
         return 0;
@@ -187,6 +166,40 @@ BinaryenIndex wasm_get_children_expr(BinaryenExpressionRef parent, BinaryenExpre
         (*child)     = calloc(numChilds, sizeof(BinaryenExpressionRef));
         if (!(*child)) return 0;
         (*child)[0]  = BinaryenReturnGetValue(parent);
+
+    } else if (id == BinaryenAtomicRMWId()) {
+
+        numChilds    = 2;
+        (*child)     = calloc(numChilds, sizeof(BinaryenExpressionRef));
+        if (!(*child)) return 0;
+        (*child)[0]  = BinaryenAtomicRMWGetPtr(parent);
+        (*child)[1]  = BinaryenAtomicRMWGetValue(parent);
+
+    } else if (id == BinaryenAtomicCmpxchgId()) {
+
+        numChilds    = 3;
+        (*child)     = calloc(numChilds, sizeof(BinaryenExpressionRef));
+        if (!(*child)) return 0;
+        (*child)[0]  = BinaryenAtomicCmpxchgGetPtr(parent);
+        (*child)[1]  = BinaryenAtomicCmpxchgGetExpected(parent);
+        (*child)[2]  = BinaryenAtomicCmpxchgGetReplacement(parent);
+
+    } else if (id == BinaryenAtomicWaitId()) {
+
+        numChilds    = 3;
+        (*child)     = calloc(numChilds, sizeof(BinaryenExpressionRef));
+        if (!(*child)) return 0;
+        (*child)[0]  = BinaryenAtomicWaitGetPtr(parent);
+        (*child)[1]  = BinaryenAtomicWaitGetExpected(parent);
+        (*child)[2]  = BinaryenAtomicWaitGetTimeout(parent);
+
+    } else if (id == BinaryenAtomicNotifyId()) {
+
+        numChilds    = 2;
+        (*child)     = calloc(numChilds, sizeof(BinaryenExpressionRef));
+        if (!(*child)) return 0;
+        (*child)[0]  = BinaryenAtomicNotifyGetPtr(parent);
+        (*child)[1]  = BinaryenAtomicNotifyGetNotifyCount(parent);
 
     } else if (id == BinaryenMemoryGrowId()) {
 
@@ -330,12 +343,6 @@ BinaryenIndex wasm_get_children_expr(BinaryenExpressionRef parent, BinaryenExpre
 
 }
 
-/*
-    Change the child node (specified by index) of parent node to new child node.
-    @param parent:    the parent node whose child shall be replaced.
-    @param new_child: new child node that are replacing in.
-    @param index:     index specifies which child is substituted.
-*/
 void wasm_set_children_expr(BinaryenExpressionRef parent, BinaryenExpressionRef new_child, BinaryenIndex index) {
 
     BinaryenExpressionId id = BinaryenExpressionGetId(parent);
@@ -429,6 +436,36 @@ void wasm_set_children_expr(BinaryenExpressionRef parent, BinaryenExpressionRef 
     } else if (id == BinaryenReturnId()) {
 
         BinaryenReturnSetValue(parent, new_child);
+
+    } else if (id == BinaryenAtomicRMWId()) {
+
+        switch (index) {
+            case 0: BinaryenAtomicRMWSetPtr(parent, new_child);   break;
+            case 1: BinaryenAtomicRMWSetValue(parent, new_child); break;
+        }
+
+    } else if (id == BinaryenAtomicCmpxchgId()) {
+
+        switch (index) {
+            case 0: BinaryenAtomicCmpxchgSetPtr(parent, new_child);         break;
+            case 1: BinaryenAtomicCmpxchgSetExpected(parent, new_child);    break;
+            case 2: BinaryenAtomicCmpxchgSetReplacement(parent, new_child); break;
+        }
+
+    } else if (id == BinaryenAtomicWaitId()) {
+
+        switch (index) {
+            case 0: BinaryenAtomicWaitSetPtr(parent, new_child);       break;
+            case 1: BinaryenAtomicWaitSetExpected(parent, new_child);  break;
+            case 2: BinaryenAtomicWaitSetTimeout(parent, new_child);   break;
+        }
+
+    } else if (id == BinaryenAtomicNotifyId()) {
+
+        switch (index) {
+            case 0: BinaryenAtomicNotifySetPtr(parent, new_child);         break;
+            case 1: BinaryenAtomicNotifySetNotifyCount(parent, new_child); break;
+        }
 
     } else if (id == BinaryenMemoryGrowId()) {
 
@@ -540,11 +577,6 @@ void wasm_set_children_expr(BinaryenExpressionRef parent, BinaryenExpressionRef 
 
 }
 
-/*
-    Given a BinaryenExpressionRef, infer its corresponding instruction type.
-    @param expr: the binaryen expression that we want to infer.
-    @return:     inferred instruction type represented as InstrTy structure.  
-*/
 InstrTy wasm_get_instr_type(BinaryenExpressionRef expr) {
 
     InstrTy instr_ty;
@@ -654,14 +686,6 @@ InstrTy wasm_get_instr_type(BinaryenExpressionRef expr) {
 
 }
 
-/*
-    Given an instruction type, find out which instruction group it 
-    belongs to.
-    @param data:  where instruction groups reside.
-    @param instr: target instruction type.
-    @return:      the index of corresponding instruction group, if
-                  there is no matching group then return -1.
-*/
 int32_t wasm_find_instr_grps(wasm_mutator_t* data, InstrTy instr) {
 
     InstrGrp* instr_grp = data->instr_grps;
@@ -688,14 +712,6 @@ final:
 
 }
 
-/*
-    Due to the extra complexity introduced by typed function references
-    proposal, we have to manually figure out whether a reference type is
-    funcref or not. This function only works for singular type, not for
-    composite type (and is somewhat ad-hoc).
-    @param expr: the Binaryen expression whose type info is needed
-    @return:     the corresponding Binaryen type
-*/
 BinaryenType wasm_get_single_type(BinaryenExpressionRef expr) {
 
     if (expr == NULL) return BinaryenTypeNone();
@@ -715,13 +731,6 @@ BinaryenType wasm_get_single_type(BinaryenExpressionRef expr) {
 
 }
 
-/*
-    Substitute the corresponding fields in the original expression with
-    infos from the new instruction type (may need adjustment)
-    @param expr:      target expression whose fields need update.
-    @param new_instr: instruction type which contains necessary infos
-                      for the update.
-*/
 void wasm_substitute_expr_fields(afl_state_t* afl, BinaryenExpressionRef expr, InstrTy new_instr) {
 
     BinaryenExpressionId id = BinaryenExpressionGetId(expr);
@@ -846,18 +855,6 @@ void wasm_substitute_expr_fields(afl_state_t* afl, BinaryenExpressionRef expr, I
 
 }
 
-/*
-    Find functions inside module that have function signature (param) -> (result), and
-    save all such functions into `funcs`.
-    @param mod:          global wasm module representation.
-    @param param:        the needed input parameter type.
-    @param result:       the needed output result type.
-    @param funcs:        matching funcs, the caller function is responsible for passing in a
-                         pointer to BinaryenFunctionRef* type and free memory allocated in this
-                         function.
-    @param ignore_param: whether ignore matching the parameter type.
-    @return:       the number of matching functions.
-*/
 BinaryenIndex wasm_find_matching_funcs(BinaryenModuleRef mod, BinaryenType param, BinaryenType result,
                                        BinaryenFunctionRef** funcs, bool ignore_param) {
 
@@ -887,24 +884,12 @@ BinaryenIndex wasm_find_matching_funcs(BinaryenModuleRef mod, BinaryenType param
 
 }
 
-/*
-    Construct one function satisfying the function signature (param) -> (result) and add it
-    into current module.
-    @param data:   global mutator state.
-    @param mod:    global wasm module representation.
-    @param param:  the needed input parameter type.
-    @param result: the needed output result type.
-    @return:       name of the newly-constructed function.
-
-*/
 const char* wasm_generate_one_func(wasm_mutator_t* data, BinaryenModuleRef mod, BinaryenType param, BinaryenType result) {
 
     list_t local_cxt, label_cxt;
     memset(&local_cxt, 0, sizeof(list_t));
     memset(&label_cxt, 0, sizeof(list_t));
 
-    // parameters are passed to function in the form of locals, so we maintain them
-    // inside local variable context.
     u32 num_params = BinaryenTypeArity(param);
     if (num_params >= 1) {
 
@@ -932,17 +917,14 @@ const char* wasm_generate_one_func(wasm_mutator_t* data, BinaryenModuleRef mod, 
 
     }
 
-    // generate function body.
     BinaryenExpressionRef func_body = wasm_generate_instr_seqs_top_level(data, mod, result, 
                                                                          &local_cxt, &label_cxt, 3);
 
-    // generate function name.
     u32 func_ind = BinaryenGetNumFunctions(mod);
     int len = snprintf(NULL, 0, "%u", func_ind);
     char* func_name = calloc(len + 1, sizeof(char));
     snprintf(func_name, len + 1, "%u", func_ind);
 
-    // the type definition of extra locals are needed when calling `BinaryenAddFunction`.
     BinaryenFunctionRef new_func = NULL;
     s32 num_vars = local_cxt.element_total_count - num_params;
     if (num_vars >= 1) {
@@ -974,11 +956,6 @@ const char* wasm_generate_one_func(wasm_mutator_t* data, BinaryenModuleRef mod, 
 
 }
 
-/*
-    Simplify the concretized representation of funcref and externref type in Binaryen.
-    @param original: rather specific type representation in Binaryen.
-    @return:         simplified type representation.
-*/
 BinaryenType wasm_simplify_type(BinaryenType original) {
 
     if (original == BinaryenTypeUnreachable())
@@ -1019,14 +996,6 @@ BinaryenType wasm_simplify_type(BinaryenType original) {
 
 }
 
-/*
-    Given a target sub-expression and the expression containing it, find all available
-    branch targets and store them into list.
-    @param container: high-level expression containing the target.
-    @param target:    target sub-expression.
-    @param label_cxt: all available branch targets.
-    @return:          whether find the target expression.
-*/
 bool wasm_find_available_labels(BinaryenExpressionRef container, BinaryenExpressionRef target, list_t* label_cxt) {
 
     if (container == target) return true;
@@ -1080,12 +1049,6 @@ bool wasm_find_available_labels(BinaryenExpressionRef container, BinaryenExpress
 
 }
 
-/*
-    Given a function, we consider all its local variables as available even if
-    they may haven't been properly initialized (at the time of using them).
-    @param func:      the function that local variables reside in.
-    @param local_cxt: all available local variables.
-*/
 void wasm_find_available_locals(BinaryenFunctionRef func, list_t* local_cxt) {
 
     BinaryenType param = BinaryenFunctionGetParams(func);
@@ -1128,12 +1091,6 @@ void wasm_find_available_locals(BinaryenFunctionRef func, list_t* local_cxt) {
 
 }
 
-/*
-    Given a Wasm module, decompose it into code fragments, where fragments
-    with same stack type are grouped together.
-    @param mod:           wasm module that needs fragmentation.
-    @param fragment_pool: collected code fragments.
-*/
 void wasm_fragmentize_module(BinaryenModuleRef mod, list_t* fragment_pool) {
 
     list_t child_node_list;
@@ -1147,9 +1104,6 @@ void wasm_fragmentize_module(BinaryenModuleRef mod, list_t* fragment_pool) {
 
         list_append(&child_node_list, body);
         LIST_FOREACH(&child_node_list, struct BinaryenExpression, {
-
-            // TODO: add a blacklist that excludes expressions that
-            // seems useless (e.g. local.get) from fragment pool.
 
             BinaryenType ty = BinaryenExpressionGetType(el);
             ty = wasm_simplify_type(ty);
@@ -1168,8 +1122,6 @@ void wasm_fragmentize_module(BinaryenModuleRef mod, list_t* fragment_pool) {
             fragment.func = func; fragment.expr = el;
             if (group != NULL) {
 
-                // if we already have a fragment group with type `ty`, insert current
-                // expression into this group.
                 if (!SAFE_REALLOC_ARRAY(group->frags, group->num_frags, Frag)) {
                     /* Allocation failure: skip adding this fragment but keep
                        previously collected ones. */
@@ -1179,7 +1131,6 @@ void wasm_fragmentize_module(BinaryenModuleRef mod, list_t* fragment_pool) {
 
             } else {
 
-                // otherwise create a new fragment group.
                 group = calloc(1, sizeof(fragGrp));
                 group->num_frags = 1;
                 group->frag_type = ty;
@@ -1209,17 +1160,6 @@ void wasm_fragmentize_module(BinaryenModuleRef mod, list_t* fragment_pool) {
 
 }
 
-/*
-    In splicing mutation, the new expression that splices in may impose
-    additional context requirements. This function is intended to fixup
-    "holes" so that resulting module is still valid.
-    @param data:     global mutator state.
-    @param cur_mod:  current module being mutated.
-    @param spl_mod:  the module that current one is splicing with.
-    @param current:  the current fragment being mutated.
-    @param target:   the new fragment that splices in.
-    @return:         whether the fixup succeed or not.
-*/
 bool wasm_splicing_fixup(wasm_mutator_t* data, BinaryenModuleRef cur_mod, BinaryenModuleRef spl_mod,
                          Frag* current, Frag* target) {
 
@@ -1230,7 +1170,6 @@ bool wasm_splicing_fixup(wasm_mutator_t* data, BinaryenModuleRef cur_mod, Binary
     list_t child_node_list;
     memset(&child_node_list, 0, sizeof(list_t));
 
-    // prepare information related to splicing module/function.
     BinaryenFunctionRef   spl_func = target->func;
     BinaryenExpressionRef spl_body = BinaryenFunctionGetBody(spl_func);
     BinaryenIndex   num_locals_spl = BinaryenFunctionGetNumLocals(spl_func);
@@ -1242,7 +1181,6 @@ bool wasm_splicing_fixup(wasm_mutator_t* data, BinaryenModuleRef cur_mod, Binary
         BinaryenTypeExpand(BinaryenFunctionGetParams(spl_func), params_spl);
     }
 
-    // prepare information related to current module/function.
     BinaryenFunctionRef   cur_func = current->func;
     BinaryenExpressionRef cur_expr = current->expr;
     
@@ -1254,22 +1192,14 @@ bool wasm_splicing_fixup(wasm_mutator_t* data, BinaryenModuleRef cur_mod, Binary
     memset(&labels_cur, 0, sizeof(list_t));
     wasm_find_available_labels(BinaryenFunctionGetBody(cur_func), cur_expr, &labels_cur);
 
-    // Binaryen uses name instead of index to refer branch tar-
-    // gets. To prevent name conflicts, we re-write and update
-    // branch target names.
 
-    /* CRITICAL FIX (Bug #1): Copy target->expr BEFORE modifying it.
-       target->expr belongs to spl_mod, and modifying it directly would
-       corrupt spl_mod's internal state. We must copy it to cur_mod first,
-       then modify only the copy. This prevents cross-module corruption. */
+    
     BinaryenExpressionRef copied_expr = BinaryenExpressionCopy(target->expr, cur_mod);
     if (!copied_expr) {
         success = false;
         goto final;
     }
-    /* From this point on, target->expr always refers to the cloned
-       subtree that lives in cur_mod. We must never mutate the original
-       spl_mod expression tree to avoid cross-module corruption. */
+    
     target->expr = copied_expr;
 
     BinaryenIndex num_br = 0;
@@ -1377,20 +1307,13 @@ bool wasm_splicing_fixup(wasm_mutator_t* data, BinaryenModuleRef cur_mod, Binary
     /* At this point target->expr already points to copied_expr in cur_mod. */
     if (skipped) goto skip_check;
 
-    // we only consider one situation as fixup failure, that is
-    // we cannot find a matching branch target for control-flow
-    // transfer instructions.
-    // therefore, we determine whether we can have a successful
-    // fixup first.
 
     list_append(&child_node_list, target->expr);
     LIST_FOREACH(&child_node_list, struct BinaryenExpression, {
 
         BinaryenExpressionId id = BinaryenExpressionGetId(el);
 
-        // fixup for br, br_if and br_table instruction.
         if (id == BinaryenBreakId() || id == BinaryenSwitchId()) {
-            // find out target label's stack type.
             BinaryenType label_type;
             bool         label_type_found = false;
             const char*  label_name  = (id == BinaryenBreakId()) ?
@@ -1426,7 +1349,6 @@ bool wasm_splicing_fixup(wasm_mutator_t* data, BinaryenModuleRef cur_mod, Binary
                 break;
             }
 
-            // find out labels with matching stack type.
             u32 num_matches = 0;
             const char** match_names = NULL;
 
@@ -1461,7 +1383,6 @@ bool wasm_splicing_fixup(wasm_mutator_t* data, BinaryenModuleRef cur_mod, Binary
                 });
             }
 
-            // if no matches are found, fixup fails and early exit.
             if (num_matches == 0) {
                 success = false;
                 break;
@@ -1483,7 +1404,6 @@ bool wasm_splicing_fixup(wasm_mutator_t* data, BinaryenModuleRef cur_mod, Binary
             free(match_names);
         }
 
-        // fixup for return instruction.
         if (id == BinaryenReturnId()) {
             BinaryenType result_cur = wasm_simplify_type(BinaryenFunctionGetResults(cur_func));
             BinaryenType result_spl = wasm_simplify_type(BinaryenFunctionGetResults(spl_func));
@@ -1509,20 +1429,17 @@ bool wasm_splicing_fixup(wasm_mutator_t* data, BinaryenModuleRef cur_mod, Binary
 
     });
 
-    // if fixup fails, early exit.
     if (child_node_list.element_prealloc_buf[0].next) {
         LIST_FOREACH_CLEAR(&child_node_list, struct BinaryenExpression, {});
     }
     if (!success) goto final; 
 
 skip_check:
-    // if above preliminary checks pass, perform further detailed fixup.
     list_append(&child_node_list, target->expr);
     LIST_FOREACH(&child_node_list, struct BinaryenExpression, {
 
         BinaryenExpressionId id = BinaryenExpressionGetId(el);
 
-        // fixup for ref.func instruction.
         if (id == BinaryenRefFuncId()) {
             BinaryenIndex selected = rand_below(afl, BinaryenGetNumFunctions(cur_mod));
 
@@ -1530,7 +1447,6 @@ skip_check:
             BinaryenRefFuncSetFunc(el, BinaryenFunctionGetName(func));
         }
 
-        // fixup for local.get and local.set instruction.
         if ((id == BinaryenLocalGetId() || id == BinaryenLocalSetId()) && !skipped) {
             BinaryenType local_type;
             BinaryenIndex local_idx = (id == BinaryenLocalGetId()) ? 
@@ -1541,7 +1457,6 @@ skip_check:
             else
                 local_type = BinaryenFunctionGetVar(spl_func, local_idx - num_params_spl);
             
-            // find out if current function has a local variable with matching type.
             BinaryenIndex match_idx = (u32)-1;
             local_type = wasm_simplify_type(local_type);
             if (locals_cur.element_total_count > 0) {
@@ -1552,7 +1467,6 @@ skip_check:
                 });
             }
 
-            // if unfortunately we cannot find such variable, add one.
             if (match_idx == (u32)-1) {
                 match_idx = BinaryenFunctionAddVar(cur_func, local_type);
 
@@ -1570,7 +1484,6 @@ skip_check:
                 BinaryenLocalSetSetIndex(el, match_idx);
         }
 
-        // fixup for global.get and global.set instruction.
         if (id == BinaryenGlobalGetId() || id == BinaryenGlobalSetId()) {
             const char* global_name  = (id == BinaryenGlobalGetId()) ?
                                        BinaryenGlobalGetGetName(el) : BinaryenGlobalSetGetName(el);
@@ -1587,7 +1500,6 @@ skip_check:
             BinaryenType global_type = BinaryenGlobalGetType(global);
             global_type = wasm_simplify_type(global_type);
 
-            // find out if current module has a global variable with matching type.
             const char* match_name = NULL;
             for (BinaryenIndex i = 0; i < BinaryenGetNumGlobals(cur_mod); i++) {
                 BinaryenGlobalRef cur = BinaryenGetGlobalByIndex(cur_mod, i);
@@ -1600,14 +1512,12 @@ skip_check:
                 }
             }
 
-            // if unfortunately we cannot find such variable, add one.
             if (match_name == NULL) {
                 u32 new_global_idx = BinaryenGetNumGlobals(cur_mod);
                 int len = snprintf(NULL, 0, "%u", new_global_idx);
                 char* new_global_name = calloc(len + 1, sizeof(char));
                 snprintf(new_global_name, len + 1, "%u", new_global_idx);
 
-                // randomly generate initialization expression.
                 BinaryenIndex num_global_type = BinaryenTypeArity(global_type);
                 BinaryenType *global_types = NULL;
                 BinaryenExpressionRef *init_exprs = NULL;
@@ -1656,7 +1566,6 @@ skip_check:
                 BinaryenGlobalSetSetName(el, match_name);
         }
 
-        // fixup for table.get, table.set and table.grow instruction.
         if (id == BinaryenTableGetId() || id == BinaryenTableSetId() || id == BinaryenTableGrowId()) {
             const char* table_name = NULL;
             if (id == BinaryenTableGetId())
@@ -1678,7 +1587,6 @@ skip_check:
             BinaryenType table_type = BinaryenTableGetType(table);
             table_type = wasm_simplify_type(table_type);
             
-            // find out if current module has a table with matching type.
             const char* match_name = NULL;
             for (BinaryenIndex i = 0; i < BinaryenGetNumTables(cur_mod); i++) {
                 BinaryenTableRef  cur = BinaryenGetTableByIndex(cur_mod, i);
@@ -1690,7 +1598,6 @@ skip_check:
                 }
             }
 
-            // if unfortunately we cannot find such table, add one.
             if (match_name == NULL) {
                 u32 new_table_int = BinaryenGetNumTables(cur_mod);
                 int len = snprintf(NULL, 0, "%u", new_table_int);
@@ -1711,9 +1618,7 @@ skip_check:
                 BinaryenTableGrowSetTable(el, match_name);
         }
 
-        // fixup for table.size instruction.
         if (id == BinaryenTableSizeId()) {
-            // if current module does not have any table, add one.
             if (!BinaryenGetNumTables(cur_mod)) {
                 u32 new_table_int = 0;
                 int len = snprintf(NULL, 0, "%u", new_table_int);
@@ -1729,9 +1634,6 @@ skip_check:
             BinaryenTableSizeSetTable(el, BinaryenTableGetName(table));
         }
 
-        // fixup for t.load, t.loadN_sx, t.store, t.storeN, v128.loadNxM_sx, v128.loadN_splat,
-        // v128.loadN_zero, v128.loadN_lane, v128.storeN_lane, memory.size, memory.grow,
-        // memory.fill and memory.copy instruction.
         if (id == BinaryenLoadId() || id == BinaryenStoreId() || id == BinaryenSIMDLoadId() ||
             id == BinaryenSIMDLoadStoreLaneId() || id == BinaryenMemorySizeId() || id == BinaryenMemoryGrowId() ||
             id == BinaryenMemoryFillId() || id == BinaryenMemoryCopyId()) {
@@ -1740,9 +1642,7 @@ skip_check:
 
         }
 
-        // fixup for memory.init and data.drop instruction.
         if (id == BinaryenMemoryInitId() || id == BinaryenDataDropId()) {
-            // if current module does not have any memory or data segment, create one.
             if ((id == BinaryenMemoryInitId() && !BinaryenHasMemory(cur_mod))
                                               || !BinaryenGetNumMemorySegments(cur_mod))
                 wasm_set_memory(afl, cur_mod, true);
@@ -1760,7 +1660,6 @@ skip_check:
             free(seg_name);
         }
 
-        // fixup for call_indirect instruction.
         if (id == BinaryenCallIndirectId()) {
             const char* match_name = NULL;
 
@@ -1774,7 +1673,6 @@ skip_check:
                 }
             }
 
-            // if unfortunately we cannot find such table, add one.
             if (match_name == NULL) {
                 u32 new_table_int = BinaryenGetNumTables(cur_mod);
                 int len = snprintf(NULL, 0, "%u", new_table_int);
@@ -1790,7 +1688,6 @@ skip_check:
             BinaryenCallIndirectSetTable(el, match_name);
         }
 
-        // fixup for call instruction.
         if (id == BinaryenCallId()) {
             const char*    tar_func_name = BinaryenCallGetTarget(el);
             if (!tar_func_name) {
@@ -1805,7 +1702,6 @@ skip_check:
             BinaryenType  param = wasm_simplify_type(BinaryenFunctionGetParams(tar_func));
             BinaryenType result = wasm_simplify_type(BinaryenFunctionGetResults(tar_func));
 
-            // find out if current module has functions with matching signature.
             u32 num_matches = 0;
             BinaryenFunctionRef* match_funcs = NULL;
             num_matches = wasm_find_matching_funcs(cur_mod, param, result, &match_funcs, false);
@@ -1831,7 +1727,6 @@ skip_check:
                                                                    result, func_vars, num_vars, new_func_body);
                 match_name = BinaryenFunctionGetName(new_func);
 
-                // we need recursive fixup for newly-introduced function.
                 Frag frag;
                 frag.func = new_func;
                 frag.expr = new_func_body;
@@ -1874,12 +1769,6 @@ final:
     return success;
 }
 
-/*
-    Find an available name in the name pool, if not found,
-    create a new one.
-    @param data: global mutator state.
-    @return:     a name string in the name pool.
-*/
 char* wasm_find_available_name(wasm_mutator_t* data) {
 
     char* candidate = NULL;
@@ -1913,10 +1802,6 @@ char* wasm_find_available_name(wasm_mutator_t* data) {
 
 }
 
-/*
-    Reset all used names in the name pool to the free state.
-    @param data: global mutator state.
-*/
 void wasm_reset_name_grp(wasm_mutator_t* data) {
 
     list_t* free_names = &data->name_grp->free_names;
@@ -1929,14 +1814,6 @@ void wasm_reset_name_grp(wasm_mutator_t* data) {
 
 }
 
-/*
-    Binaryen lacks support for handling memory and data seg-
-    ments separately, thus we need extra care when creating
-    memory.
-    @param afl:     global afl state.
-    @param mod:     current wasm module.
-    @param add_seg: whether adding data segments.
-*/
 void wasm_set_memory(afl_state_t* afl, BinaryenModuleRef mod, bool add_seg) {
 
     bool shared = false, memory64 = false;

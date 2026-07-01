@@ -14,18 +14,10 @@ void wasm_deinit(wasm_mutator_t* data) {
 
 }
 
-/*
-    Binaryen uses name to identify blocks or loops, and it will intern name
-    strings for better performance, which will cause excessive memory usage
-    if we randomly generate names. Therefore, we use a name pool to maintain
-    names used by each module.
-    @param data: global mutator state.
-*/
 void wasm_init_name_grp(wasm_mutator_t* data) {
 
     nameGrp* name_grp = calloc(1, sizeof(nameGrp));
 
-    // initially we insert 10 names into the pool.
     name_grp->name_cnt = 10;
     for (u32 i = 0; i < name_grp->name_cnt; i++) {
 
@@ -52,15 +44,6 @@ void wasm_destroy_name_grp(wasm_mutator_t* data) {
 
 }
 
-/*
-    Cluster all instructions having the same type-checking rules into the same
-    group and save all groups into global state. We exclude instructions related
-    to local/global variables since they have special uses in Binaryen. Besides, 
-    control-flow instructions are also not considered since their type-checking 
-    rules are context-related.
-    @param data: global state (represented as wasm_mutator_t), whose instr_grps
-                 and num_instr_grps fields will be updated by this function.
-*/
 void wasm_init_instr_grps(wasm_mutator_t* data) {
 
     BinaryenType i32 = BinaryenTypeInt32();
@@ -401,7 +384,6 @@ void wasm_init_instr_grps(wasm_mutator_t* data) {
     FILL_INSTR_TYPE_OPT(inst_grps[26].groups[0], unaryId, BinaryenPromoteFloat32());
 
     /* stack-operating type: () -> (funcref) */
-    /* reference-related instructions need extra care :P */
     INITIALIZE_INSTR_GRP(inst_grps[27], 0, 1, 2);
     FILL_GRP_TYPE(inst_grps[27].produced, funcref);
     FILL_INSTR_TYPE_OPD(inst_grps[27].groups[0], refNullId, funcref);
@@ -425,7 +407,6 @@ void wasm_init_instr_grps(wasm_mutator_t* data) {
     FILL_INSTR_TYPE_OPD(inst_grps[30].groups[0], refIsNullId, externref);
 
     /* stack-operating type: (i32) -> () */
-    /* value-polymorphic instructions need extra care :P */
     INITIALIZE_INSTR_GRP(inst_grps[31], 1, 0, 1);
     FILL_GRP_TYPE(inst_grps[31].required, i32);
     FILL_INSTR_TYPE_OPD(inst_grps[31].groups[0], dropId, i32);
@@ -456,7 +437,6 @@ void wasm_init_instr_grps(wasm_mutator_t* data) {
     FILL_INSTR_TYPE_OPD(inst_grps[36].groups[0], dropId, externref);
 
     /* stack-operating type: (i32 i32 i32) -> (i32) */
-    /* value-polymorphic instructions need extra care :P */
     INITIALIZE_INSTR_GRP(inst_grps[37], 3, 1, 1);
     FILL_GRP_TYPE(inst_grps[37].required, i32, i32, i32);
     FILL_GRP_TYPE(inst_grps[37].produced, i32);

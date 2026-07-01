@@ -14,6 +14,7 @@ BinaryenExpressionRef swam_build_probe(BinaryenModuleRef mod,
                                        const SwamScenario* scenario,
                                        BinaryenIndex addr_local_idx,
                                        const char* mem_name,
+                                       const char* table_name,
                                        bool is_memory64);
 
 #ifdef __cplusplus

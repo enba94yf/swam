@@ -15,6 +15,8 @@ This is the default layout assumed by `BINARYEN_PATH`:
 
 - `$(BINARYEN_PATH)/lib/libbinaryen.so`
 - `$(BINARYEN_PATH)/../src/binaryen-c.h`
+- `$(BINARYEN_PATH)/../src/analysis/cfg.h`
+- `$(BINARYEN_PATH)/../src/ir/parents.h`
 
 This matches a typical out-of-tree CMake build under the Binaryen source tree.
 
@@ -34,25 +36,21 @@ cd /path/to/aflpp/custom_mutators/wasm
 make -j"$(nproc)" BINARYEN_PATH=/path/to/binaryen/build-release
 ```
 
-### 2) Distro Installed Layout
+### 2) Explicit Source and Lib Paths
 
-If Binaryen is installed system-wide, the header and library locations may not
-match the build-directory layout. In that case, set `BINARYEN_INC` and
-`BINARYEN_LIB` directly.
+If Binaryen is built from source but not in the default layout, set
+`BINARYEN_INC` and `BINARYEN_LIB` directly.
 
 Example:
 
 ```bash
 cd /path/to/aflpp/custom_mutators/wasm
 make -j"$(nproc)" \
-  BINARYEN_INC=/usr/include \
-  BINARYEN_LIB=/usr/lib
+  BINARYEN_INC=/path/to/binaryen/src \
+  BINARYEN_LIB=/path/to/binaryen/build-release/lib
 ```
 
 Notes:
 
 - The Makefile links with `-Wl,-rpath,$(BINARYEN_LIB)`, so the runtime loader can
   find `libbinaryen.so` without additional environment variables.
-- If `libbinaryen.so` is in a standard system library directory, the rpath is
-  typically unnecessary; it is kept here for repeatable deployments.
-

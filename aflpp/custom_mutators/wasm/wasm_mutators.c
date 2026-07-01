@@ -34,11 +34,6 @@ enum {
 
 static uint32_t swam_unknown_saved_trap[SWAM_SCENARIO_COUNT];
 
-/* Binaryen's C API in our vendored build intentionally re-throws
-   wasm::ParseException from BinaryenModuleRead() so that embedding
-   applications can decide how to handle parse failures. afl-fuzz calls
-   into this custom mutator via a C ABI, so we must not let any C++
-   exception escape (it would abort the fuzzer process). */
 BinaryenModuleRef safe_BinaryenModuleRead(char* input, size_t inputSize);
 int safe_BinaryenModuleAllocateAndWrite(BinaryenModuleRef module,
                                         BinaryenModuleAllocateAndWriteResult* result);
@@ -108,7 +103,6 @@ wasm_mutator_t *afl_custom_init(afl_state_t *afl, unsigned int seed) {
     SWAM_LOG("=== SWAM debug session started ===");
 #endif
 
-    /* Apply runtime capability profile from SWAM_RUNTIME env var. */
     {
         const char* runtime_env = getenv("SWAM_RUNTIME");
 
@@ -134,9 +128,6 @@ wasm_mutator_t *afl_custom_init(afl_state_t *afl, unsigned int seed) {
 
 int32_t afl_custom_init_trim(wasm_mutator_t *data, uint8_t *buf, size_t buf_size) {
 
-    /* we disable trimming saved testcases that are introduced by
-       our custom mutators. */
-
     return 0;
 
 }
@@ -157,9 +148,14 @@ int32_t afl_custom_post_trim(wasm_mutator_t *data, int success) {
 const char *afl_custom_describe(wasm_mutator_t *data, size_t max_description_len) {
 
     snprintf((char*)data->name_out_buf, max_description_len,
-             "br:%u,int:%u,opt:%u,cal:%u,rec:%u,spl:%u,swam:%u",
+             "br:%u,int:%u,opt:%u,cal:%u,rec:%u,spl:%u,out:%u,cln:%u,loc:%u,wrp:%u,ins:%u,wra:%u,gct:%u,blk:%u,ifs:%u,lpw:%u,swam:%u",
              data->br_target_cnt, data->interest_cnt, data->operator_cnt,
              data->call_target_cnt, data->recurse_cnt, data->splice_cnt,
+             data->outline_cnt, data->clone_cnt,
+             data->local_intro_cnt, data->control_wrap_cnt, data->frag_insert_cnt,
+             data->call_wrap_cnt, data->gconst_cnt,
+             data->block_sm_cnt,
+             data->ifsel_cnt, data->loop_wrap_cnt,
              data->swam_exploit_cnt);
 
     return (const char*)data->name_out_buf;
@@ -320,9 +316,6 @@ static void swam_oracle_check(wasm_mutator_t* data) {
              data->swam_last_scenario_id, before, after, (int)valid);
 
     if (!valid) {
-        /* Harness didn't write markers — module may have failed validation,
-           crashed before reaching the probe, or the runtime doesn't support
-           marker globals. */
         swam_scheduler_record(data, data->swam_last_scenario_id,
                               SWAM_SCHED_NOT_REACHED);
         goto done;
@@ -357,11 +350,9 @@ static void swam_oracle_check(wasm_mutator_t* data) {
 
         data->swam_unknown_total[scenario_idx]++;
         if (trapped) {
-            /* Suspicious: UNKNOWN scenario trapped — always save */
             swam_save_unknown(data, scenario, "unknown_trap");
             swam_unknown_saved_trap[scenario_idx]++;
         } else {
-            /* Ordinary NO_TRAP unknown — save up to cap */
             if (data->swam_unknown_saved_notrap[scenario_idx] <
                 SWAM_UNKNOWN_NOTRAP_SAVE_CAP) {
                 swam_save_unknown(data, scenario, "unknown_notrap");
@@ -383,17 +374,11 @@ size_t afl_custom_fuzz(wasm_mutator_t *data, uint8_t *buf, size_t buf_size,
                        size_t max_size) {
 
     afl_state_t* afl = data->afl;
-    /* The original guard skipped non-custom queue entries, but with
-       AFL_CUSTOM_MUTATOR_ONLY=1 the initial corpus also needs to be
-       mutated. Otherwise AFL++ never generates new testcases and the UI
-       appears stuck at "custom mutate 0". */
 
-    /* === SWAM: Online oracle — process markers from PREVIOUS execution === */
     if (data->swam_last_was_exploit) {
         swam_oracle_check(data);
         data->swam_last_was_exploit = false;
     }
-    /* === end SWAM oracle === */
 
     BinaryenFeatures enabled_features = BinaryenFeatureMVP() | BinaryenFeatureBulkMemory() | BinaryenFeatureSignExt() |
                                         BinaryenFeatureMutableGlobals() | BinaryenFeatureNontrappingFPToInt() |
@@ -403,9 +388,6 @@ size_t afl_custom_fuzz(wasm_mutator_t *data, uint8_t *buf, size_t buf_size,
 
     if (!wasm_module_1) {
 
-        /* If the input cannot be parsed as Wasm at all, fall back to returning
-           the original buffer, but still obey the max_size contract so we never
-           write or report more bytes than AFL++ asked for. */
         size_t out_size = buf_size;
         if (out_size > max_size) {
             out_size = max_size;
@@ -417,7 +399,9 @@ size_t afl_custom_fuzz(wasm_mutator_t *data, uint8_t *buf, size_t buf_size,
 
     }
 
-    BinaryenModuleSetFeatures(wasm_module_1, enabled_features);
+    BinaryenModuleSetFeatures(wasm_module_1,
+                              BinaryenModuleGetFeatures(wasm_module_1) |
+                                enabled_features);
 
     bool swam_exploit_ok = false;
     const SwamScenario* swam_scenario = NULL;
@@ -439,7 +423,9 @@ size_t afl_custom_fuzz(wasm_mutator_t *data, uint8_t *buf, size_t buf_size,
 
             swam_exploit_module = swam_clone_module(wasm_module_1);
             if (swam_exploit_module != NULL) {
-                BinaryenModuleSetFeatures(swam_exploit_module, enabled_features);
+                BinaryenModuleSetFeatures(swam_exploit_module,
+                                          BinaryenModuleGetFeatures(swam_exploit_module) |
+                                            enabled_features);
                 swam_strip_markers(swam_exploit_module);
                 if (swam_instantiate_scenario(data,
                                               swam_exploit_module,
@@ -475,12 +461,10 @@ size_t afl_custom_fuzz(wasm_mutator_t *data, uint8_t *buf, size_t buf_size,
 
         wasm_module_2 =
             (use_splice) ? safe_BinaryenModuleRead((char*)add_buf, add_buf_size) : NULL;
-        /* If the splice partner does not parse as valid Wasm, fall back to
-           a single-input mutation run. In our Binaryen build, the underlying
-           BinaryenModuleRead prints parse errors and throws ParseException;
-           safe_BinaryenModuleRead catches and returns NULL. */
         if (use_splice && wasm_module_2) {
-            BinaryenModuleSetFeatures(wasm_module_2, enabled_features);
+            BinaryenModuleSetFeatures(wasm_module_2,
+                                      BinaryenModuleGetFeatures(wasm_module_2) |
+                                        enabled_features);
         } else {
             use_splice = false;
             wasm_module_2 = NULL;
@@ -499,52 +483,160 @@ size_t afl_custom_fuzz(wasm_mutator_t *data, uint8_t *buf, size_t buf_size,
         data->operator_cnt = 0;
         data->br_target_cnt = 0;
         data->call_target_cnt = 0;
+        data->outline_cnt = 0;
+        data->clone_cnt = 0;
+        data->local_intro_cnt = 0;
+        data->control_wrap_cnt = 0;
+        data->frag_insert_cnt = 0;
+        data->call_wrap_cnt = 0;
+        data->gconst_cnt = 0;
+        data->block_sm_cnt = 0;
+        data->ifsel_cnt = 0;
+        data->loop_wrap_cnt = 0;
 
         if (use_splice) {
             wasm_fragmentize_module(wasm_module_2, &fragment_pool);
         }
 
-        /* Default to 1 so the stage counter always makes forward progress.
-           Some mutators can legitimately return 0 when they cannot find a
-           suitable mutation (e.g., no calls/branches in a tiny seed). If we
-           let mutation_cnt stay 0, the for-loop increment becomes 0 and AFL++
-           will spin forever in the first custom stage. */
         u32 mutation_cnt = 1;
-        u32 mutator_cnt = (use_splice) ? 6 : 5;
+        u32 mutator_cnt = (use_splice) ? 16 : 15;
         for (stage_cur = 0; stage_cur < stage_max; stage_cur += mutation_cnt) {
 
             u32 mutator_choice = rand_below(afl, mutator_cnt);
 
-            switch (mutator_choice) {
-                case 0:
-                    mutation_cnt = wasm_call_target_function_mutate(data, wasm_module_1);
-                    data->call_target_cnt += mutation_cnt;
-                    break;
-                case 1:
-                    mutation_cnt = wasm_interest_values_mutate(data, wasm_module_1);
-                    data->interest_cnt += mutation_cnt;
-                    break;
-                case 2:
-                    mutation_cnt = wasm_branch_target_mutate(data, wasm_module_1);
-                    data->br_target_cnt += mutation_cnt;
-                    break;
-                case 3:
-                    mutation_cnt = wasm_operators_mutate(data, wasm_module_1);
-                    data->operator_cnt += mutation_cnt;
-                    break;
-                case 4:
-                    mutation_cnt = wasm_recursive_mutate(data, wasm_module_1);
-                    data->recurse_cnt += mutation_cnt;
-                    break;
-                case 5:
-                    mutation_cnt = wasm_splicing_mutate(data, wasm_module_1, wasm_module_2,
-                                                        &fragment_pool);
-                    data->splice_cnt += mutation_cnt;
-                    break;
+            if (use_splice) {
+                switch (mutator_choice) {
+                    case 0:
+                        mutation_cnt = wasm_call_target_function_mutate(data, wasm_module_1);
+                        data->call_target_cnt += mutation_cnt;
+                        break;
+                    case 1:
+                        mutation_cnt = wasm_interest_values_mutate(data, wasm_module_1);
+                        data->interest_cnt += mutation_cnt;
+                        break;
+                    case 2:
+                        mutation_cnt = wasm_branch_target_mutate(data, wasm_module_1);
+                        data->br_target_cnt += mutation_cnt;
+                        break;
+                    case 3:
+                        mutation_cnt = wasm_operators_mutate(data, wasm_module_1);
+                        data->operator_cnt += mutation_cnt;
+                        break;
+                    case 4:
+                        mutation_cnt = wasm_recursive_mutate(data, wasm_module_1);
+                        data->recurse_cnt += mutation_cnt;
+                        break;
+                    case 5:
+                        mutation_cnt = wasm_splicing_mutate(data, wasm_module_1, wasm_module_2,
+                                                            &fragment_pool);
+                        data->splice_cnt += mutation_cnt;
+                        break;
+                    case 6:
+                        mutation_cnt = wasm_outline_mutate(data, wasm_module_1);
+                        data->outline_cnt += mutation_cnt;
+                        break;
+                    case 7:
+                        mutation_cnt = wasm_clone_function_mutate(data, wasm_module_1);
+                        data->clone_cnt += mutation_cnt;
+                        break;
+                    case 8:
+                        mutation_cnt = wasm_local_intro_mutate(data, wasm_module_1);
+                        data->local_intro_cnt += mutation_cnt;
+                        break;
+                    case 9:
+                        mutation_cnt = wasm_control_wrap_mutate(data, wasm_module_1);
+                        data->control_wrap_cnt += mutation_cnt;
+                        break;
+                    case 10:
+                        mutation_cnt = wasm_fragment_insert_mutate(data, wasm_module_1);
+                        data->frag_insert_cnt += mutation_cnt;
+                        break;
+                    case 11:
+                        mutation_cnt = wasm_call_wrap_mutate(data, wasm_module_1);
+                        data->call_wrap_cnt += mutation_cnt;
+                        break;
+                    case 12:
+                        mutation_cnt = wasm_const_to_global_mutate(data, wasm_module_1);
+                        data->gconst_cnt += mutation_cnt;
+                        break;
+                    case 13:
+                        mutation_cnt = wasm_block_split_merge_mutate(data, wasm_module_1);
+                        data->block_sm_cnt += mutation_cnt;
+                        break;
+                    case 14:
+                        mutation_cnt = wasm_if_select_rewrite_mutate(data, wasm_module_1);
+                        data->ifsel_cnt += mutation_cnt;
+                        break;
+                    case 15:
+                        mutation_cnt = wasm_bounded_loop_wrap_mutate(data, wasm_module_1);
+                        data->loop_wrap_cnt += mutation_cnt;
+                        break;
+                }
+            } else {
+                switch (mutator_choice) {
+                    case 0:
+                        mutation_cnt = wasm_call_target_function_mutate(data, wasm_module_1);
+                        data->call_target_cnt += mutation_cnt;
+                        break;
+                    case 1:
+                        mutation_cnt = wasm_interest_values_mutate(data, wasm_module_1);
+                        data->interest_cnt += mutation_cnt;
+                        break;
+                    case 2:
+                        mutation_cnt = wasm_branch_target_mutate(data, wasm_module_1);
+                        data->br_target_cnt += mutation_cnt;
+                        break;
+                    case 3:
+                        mutation_cnt = wasm_operators_mutate(data, wasm_module_1);
+                        data->operator_cnt += mutation_cnt;
+                        break;
+                    case 4:
+                        mutation_cnt = wasm_recursive_mutate(data, wasm_module_1);
+                        data->recurse_cnt += mutation_cnt;
+                        break;
+                    case 5:
+                        mutation_cnt = wasm_outline_mutate(data, wasm_module_1);
+                        data->outline_cnt += mutation_cnt;
+                        break;
+                    case 6:
+                        mutation_cnt = wasm_clone_function_mutate(data, wasm_module_1);
+                        data->clone_cnt += mutation_cnt;
+                        break;
+                    case 7:
+                        mutation_cnt = wasm_local_intro_mutate(data, wasm_module_1);
+                        data->local_intro_cnt += mutation_cnt;
+                        break;
+                    case 8:
+                        mutation_cnt = wasm_control_wrap_mutate(data, wasm_module_1);
+                        data->control_wrap_cnt += mutation_cnt;
+                        break;
+                    case 9:
+                        mutation_cnt = wasm_fragment_insert_mutate(data, wasm_module_1);
+                        data->frag_insert_cnt += mutation_cnt;
+                        break;
+                    case 10:
+                        mutation_cnt = wasm_call_wrap_mutate(data, wasm_module_1);
+                        data->call_wrap_cnt += mutation_cnt;
+                        break;
+                    case 11:
+                        mutation_cnt = wasm_const_to_global_mutate(data, wasm_module_1);
+                        data->gconst_cnt += mutation_cnt;
+                        break;
+                    case 12:
+                        mutation_cnt = wasm_block_split_merge_mutate(data, wasm_module_1);
+                        data->block_sm_cnt += mutation_cnt;
+                        break;
+                    case 13:
+                        mutation_cnt = wasm_if_select_rewrite_mutate(data, wasm_module_1);
+                        data->ifsel_cnt += mutation_cnt;
+                        break;
+                    case 14:
+                        mutation_cnt = wasm_bounded_loop_wrap_mutate(data, wasm_module_1);
+                        data->loop_wrap_cnt += mutation_cnt;
+                        break;
+                }
             }
 
-            /* If the chosen mutator could not make a change, move the stage
-               forward by one to avoid an infinite loop. */
             if (mutation_cnt == 0) mutation_cnt = 1;
 
         }
@@ -555,8 +647,6 @@ size_t afl_custom_fuzz(wasm_mutator_t *data, uint8_t *buf, size_t buf_size,
     memset(&res_module, 0, sizeof(res_module));
     if (!safe_BinaryenModuleAllocateAndWrite(output_module, &res_module)) {
 
-        /* Serialization failed inside Binaryen; keep the original input to
-           avoid emitting malformed or truncated Wasm. */
         size_t out_size = buf_size;
         if (out_size > max_size) {
             out_size = max_size;
@@ -574,25 +664,10 @@ size_t afl_custom_fuzz(wasm_mutator_t *data, uint8_t *buf, size_t buf_size,
 
     }
 
-    /* BinaryenModuleAllocateAndWrite can legally return a module that is
-       larger than the original input. However, afl-fuzz assumes that a
-       custom mutator respects the provided max_size limit and also that
-       any internal buffers are large enough to hold the result.
-       Previously we unconditionally memcpy() res_module.binaryBytes bytes
-       into mutated_out_buf (allocated with MAX_FILE bytes), which could
-       corrupt the heap when Binaryen's output exceeded MAX_FILE / max_size.
-       That heap corruption later manifested as seemingly unrelated crashes
-       inside libstdc++ / Binaryen (e.g., ParseException::dump).
-
-       To avoid this, clamp the output size to max_size (which is derived
-       from MAX_FILE) and, if the Binaryen output is too large, fall back
-       to returning the original input instead of a truncated wasm module. */
-
     size_t out_size = res_module.binaryBytes;
 
     if (out_size > max_size) {
 
-        /* Too large to fit into the fuzzing buffer – keep the original. */
         if (buf_size > max_size) {
             buf_size = max_size;
         }
@@ -636,10 +711,6 @@ size_t afl_custom_fuzz(wasm_mutator_t *data, uint8_t *buf, size_t buf_size,
 
 void afl_custom_splice_optout(wasm_mutator_t *data) {
 
-    /* This function is never called, just needs to be present to opt out of splicing.
-       In AFL_SWAM mode, splicing requires queue entries to have custom==1 flag set,
-       which can cause infinite loops if no such entries exist. We use our own
-       wasm_splicing_mutate() instead. */
     (void)data;
 
 }

@@ -4,7 +4,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-// Target memory instruction kind.
 typedef enum {
     SWAM_OP_I32_LOAD,
     SWAM_OP_I32_LOAD8_U,
@@ -29,7 +28,7 @@ typedef enum {
     SWAM_OP_F32_STORE,
     SWAM_OP_F64_LOAD,
     SWAM_OP_F64_STORE,
-    /* Atomic load/store (threads proposal, shared memory) */
+    
     SWAM_OP_I32_ATOMIC_LOAD,
     SWAM_OP_I32_ATOMIC_LOAD8_U,
     SWAM_OP_I32_ATOMIC_LOAD16_U,
@@ -44,8 +43,8 @@ typedef enum {
     SWAM_OP_I64_ATOMIC_STORE8,
     SWAM_OP_I64_ATOMIC_STORE16,
     SWAM_OP_I64_ATOMIC_STORE32,
-    /* Atomic RMW operations (threads proposal, shared memory) */
-    /* --- ADD --- */
+    
+    
     SWAM_OP_I32_ATOMIC_RMW_ADD,
     SWAM_OP_I64_ATOMIC_RMW_ADD,
     SWAM_OP_I32_ATOMIC_RMW8_ADD_U,
@@ -53,7 +52,7 @@ typedef enum {
     SWAM_OP_I64_ATOMIC_RMW8_ADD_U,
     SWAM_OP_I64_ATOMIC_RMW16_ADD_U,
     SWAM_OP_I64_ATOMIC_RMW32_ADD_U,
-    /* --- SUB --- */
+    
     SWAM_OP_I32_ATOMIC_RMW_SUB,
     SWAM_OP_I64_ATOMIC_RMW_SUB,
     SWAM_OP_I32_ATOMIC_RMW8_SUB_U,
@@ -61,7 +60,7 @@ typedef enum {
     SWAM_OP_I64_ATOMIC_RMW8_SUB_U,
     SWAM_OP_I64_ATOMIC_RMW16_SUB_U,
     SWAM_OP_I64_ATOMIC_RMW32_SUB_U,
-    /* --- AND --- */
+    
     SWAM_OP_I32_ATOMIC_RMW_AND,
     SWAM_OP_I64_ATOMIC_RMW_AND,
     SWAM_OP_I32_ATOMIC_RMW8_AND_U,
@@ -69,7 +68,7 @@ typedef enum {
     SWAM_OP_I64_ATOMIC_RMW8_AND_U,
     SWAM_OP_I64_ATOMIC_RMW16_AND_U,
     SWAM_OP_I64_ATOMIC_RMW32_AND_U,
-    /* --- OR --- */
+    
     SWAM_OP_I32_ATOMIC_RMW_OR,
     SWAM_OP_I64_ATOMIC_RMW_OR,
     SWAM_OP_I32_ATOMIC_RMW8_OR_U,
@@ -77,7 +76,7 @@ typedef enum {
     SWAM_OP_I64_ATOMIC_RMW8_OR_U,
     SWAM_OP_I64_ATOMIC_RMW16_OR_U,
     SWAM_OP_I64_ATOMIC_RMW32_OR_U,
-    /* --- XOR --- */
+    
     SWAM_OP_I32_ATOMIC_RMW_XOR,
     SWAM_OP_I64_ATOMIC_RMW_XOR,
     SWAM_OP_I32_ATOMIC_RMW8_XOR_U,
@@ -85,7 +84,7 @@ typedef enum {
     SWAM_OP_I64_ATOMIC_RMW8_XOR_U,
     SWAM_OP_I64_ATOMIC_RMW16_XOR_U,
     SWAM_OP_I64_ATOMIC_RMW32_XOR_U,
-    /* --- XCHG --- */
+    
     SWAM_OP_I32_ATOMIC_RMW_XCHG,
     SWAM_OP_I64_ATOMIC_RMW_XCHG,
     SWAM_OP_I32_ATOMIC_RMW8_XCHG_U,
@@ -93,7 +92,7 @@ typedef enum {
     SWAM_OP_I64_ATOMIC_RMW8_XCHG_U,
     SWAM_OP_I64_ATOMIC_RMW16_XCHG_U,
     SWAM_OP_I64_ATOMIC_RMW32_XCHG_U,
-    /* Atomic cmpxchg operations (threads proposal, shared memory) */
+    
     SWAM_OP_I32_ATOMIC_RMW_CMPXCHG,
     SWAM_OP_I64_ATOMIC_RMW_CMPXCHG,
     SWAM_OP_I32_ATOMIC_RMW8_CMPXCHG_U,
@@ -101,11 +100,11 @@ typedef enum {
     SWAM_OP_I64_ATOMIC_RMW8_CMPXCHG_U,
     SWAM_OP_I64_ATOMIC_RMW16_CMPXCHG_U,
     SWAM_OP_I64_ATOMIC_RMW32_CMPXCHG_U,
-    /* Wait/notify operations (threads proposal, shared memory) */
+    
     SWAM_OP_MEMORY_ATOMIC_WAIT32,     // memory.atomic.wait32   W=4, i32
     SWAM_OP_MEMORY_ATOMIC_WAIT64,     // memory.atomic.wait64   W=8, i64
     SWAM_OP_MEMORY_ATOMIC_NOTIFY,     // memory.atomic.notify   W=4, i32
-    /* SIMD v128 memory instructions (SIMD proposal) */
+    
     SWAM_OP_V128_LOAD,
     SWAM_OP_V128_LOAD8X8_S,
     SWAM_OP_V128_LOAD8X8_U,
@@ -128,15 +127,20 @@ typedef enum {
     SWAM_OP_V128_STORE16_LANE,
     SWAM_OP_V128_STORE32_LANE,
     SWAM_OP_V128_STORE64_LANE,
-    /* Bulk memory operations (bulk-memory proposal) */
+    
     SWAM_OP_MEMORY_COPY,
     SWAM_OP_MEMORY_FILL,
     SWAM_OP_MEMORY_INIT,
     SWAM_OP_MEMORY_GROW,
+    
+    SWAM_OP_TABLE_GET,
+    SWAM_OP_TABLE_SET,
+    SWAM_OP_TABLE_GROW,
+    SWAM_OP_TABLE_FILL,
+    SWAM_OP_TABLE_COPY,
     SWAM_OP_COUNT
 } SwamOpKind;
 
-// Boundary layout dimension.
 typedef enum {
     SWAM_LAYOUT_INTERIOR,
     SWAM_LAYOUT_BOUNDARY,
@@ -144,14 +148,12 @@ typedef enum {
     SWAM_LAYOUT_COUNT
 } SwamLayout;
 
-// Address arithmetic wrap dimension.
 typedef enum {
     SWAM_WRAP_NO_WRAP,
     SWAM_WRAP_OVERFLOW,
     SWAM_WRAP_COUNT
 } SwamWrap;
 
-// Alignment dimension (for atomic operations on shared memory).
 typedef enum {
     SWAM_ALIGN_ALIGNED,
     SWAM_ALIGN_MISALIGNED,
@@ -159,23 +161,21 @@ typedef enum {
     SWAM_ALIGN_COUNT
 } SwamAlign;
 
-// Expected specification outcome.
 typedef enum {
     SWAM_EXPECT_TRAP,
     SWAM_EXPECT_NO_TRAP,
     SWAM_EXPECT_UNKNOWN,
 } SwamExpected;
 
-// Value type operated on by the instruction.
 typedef enum {
     SWAM_VALTYPE_I32,
     SWAM_VALTYPE_I64,
     SWAM_VALTYPE_F32,
     SWAM_VALTYPE_F64,
     SWAM_VALTYPE_V128,
+    SWAM_VALTYPE_FUNCREF,
 } SwamValType;
 
-// Probe-generation class for the target instruction.
 typedef enum {
     SWAM_OPCLASS_LOAD,
     SWAM_OPCLASS_STORE,
@@ -193,9 +193,13 @@ typedef enum {
     SWAM_OPCLASS_BULK_COPY,
     SWAM_OPCLASS_BULK_FILL,
     SWAM_OPCLASS_BULK_INIT,
+    SWAM_OPCLASS_TABLE_GET,
+    SWAM_OPCLASS_TABLE_SET,
+    SWAM_OPCLASS_TABLE_GROW,
+    SWAM_OPCLASS_TABLE_FILL,
+    SWAM_OPCLASS_TABLE_COPY,
 } SwamOpClass;
 
-// A single boundary scenario.
 typedef struct {
     uint32_t id;
     SwamOpKind op_kind;
@@ -305,7 +309,7 @@ static const SwamScenario swam_scenario_catalog[] = {
     SWAM_LAYOUT_SCENARIOS(67U, SWAM_OP_F64_STORE, SWAM_OPCLASS_STORE, 8U, false, SWAM_VALTYPE_F64),
     SWAM_MEMORY_GROW_SCENARIOS(70U),
 
-    /* --- OVERFLOW (wrap) scenarios: one per load/store op --- */
+    
     SWAM_OVERFLOW_SCENARIO(73U, SWAM_OP_I32_LOAD, SWAM_OPCLASS_LOAD, 4U, false, SWAM_VALTYPE_I32),
     SWAM_OVERFLOW_SCENARIO(74U, SWAM_OP_I32_LOAD8_U, SWAM_OPCLASS_LOAD, 1U, false, SWAM_VALTYPE_I32),
     SWAM_OVERFLOW_SCENARIO(75U, SWAM_OP_I32_LOAD8_S, SWAM_OPCLASS_LOAD, 1U, true, SWAM_VALTYPE_I32),
@@ -330,13 +334,13 @@ static const SwamScenario swam_scenario_catalog[] = {
     SWAM_OVERFLOW_SCENARIO(94U, SWAM_OP_F64_LOAD, SWAM_OPCLASS_LOAD, 8U, false, SWAM_VALTYPE_F64),
     SWAM_OVERFLOW_SCENARIO(95U, SWAM_OP_F64_STORE, SWAM_OPCLASS_STORE, 8U, false, SWAM_VALTYPE_F64),
 
-    /* --- Atomic ops with W=1: no alignment dimension (4 scenarios each) --- */
+    
     SWAM_ATOMIC_W1_SCENARIOS(96U, SWAM_OP_I32_ATOMIC_LOAD8_U, SWAM_OPCLASS_ATOMIC_LOAD, SWAM_VALTYPE_I32),
     SWAM_ATOMIC_W1_SCENARIOS(100U, SWAM_OP_I32_ATOMIC_STORE8, SWAM_OPCLASS_ATOMIC_STORE, SWAM_VALTYPE_I32),
     SWAM_ATOMIC_W1_SCENARIOS(104U, SWAM_OP_I64_ATOMIC_LOAD8_U, SWAM_OPCLASS_ATOMIC_LOAD, SWAM_VALTYPE_I64),
     SWAM_ATOMIC_W1_SCENARIOS(108U, SWAM_OP_I64_ATOMIC_STORE8, SWAM_OPCLASS_ATOMIC_STORE, SWAM_VALTYPE_I64),
 
-    /* --- Atomic ops with W=2: layout x align + OVERFLOW (7 scenarios each) --- */
+    
     SWAM_ATOMIC_ALIGN_SCENARIOS(112U, SWAM_OP_I32_ATOMIC_LOAD16_U, SWAM_OPCLASS_ATOMIC_LOAD, 2U,
                                 SWAM_VALTYPE_I32),
     SWAM_ATOMIC_ALIGN_SCENARIOS(119U, SWAM_OP_I32_ATOMIC_STORE16, SWAM_OPCLASS_ATOMIC_STORE, 2U,
@@ -346,7 +350,7 @@ static const SwamScenario swam_scenario_catalog[] = {
     SWAM_ATOMIC_ALIGN_SCENARIOS(133U, SWAM_OP_I64_ATOMIC_STORE16, SWAM_OPCLASS_ATOMIC_STORE, 2U,
                                 SWAM_VALTYPE_I64),
 
-    /* --- Atomic ops with W=4: layout x align + OVERFLOW (7 scenarios each) --- */
+    
     SWAM_ATOMIC_ALIGN_SCENARIOS(140U, SWAM_OP_I32_ATOMIC_LOAD, SWAM_OPCLASS_ATOMIC_LOAD, 4U,
                                 SWAM_VALTYPE_I32),
     SWAM_ATOMIC_ALIGN_SCENARIOS(147U, SWAM_OP_I32_ATOMIC_STORE, SWAM_OPCLASS_ATOMIC_STORE, 4U,
@@ -356,167 +360,167 @@ static const SwamScenario swam_scenario_catalog[] = {
     SWAM_ATOMIC_ALIGN_SCENARIOS(161U, SWAM_OP_I64_ATOMIC_STORE32, SWAM_OPCLASS_ATOMIC_STORE, 4U,
                                 SWAM_VALTYPE_I64),
 
-    /* --- Atomic ops with W=8: layout x align + OVERFLOW (7 scenarios each) --- */
+    
     SWAM_ATOMIC_ALIGN_SCENARIOS(168U, SWAM_OP_I64_ATOMIC_LOAD, SWAM_OPCLASS_ATOMIC_LOAD, 8U,
                                 SWAM_VALTYPE_I64),
     SWAM_ATOMIC_ALIGN_SCENARIOS(175U, SWAM_OP_I64_ATOMIC_STORE, SWAM_OPCLASS_ATOMIC_STORE, 8U,
                                 SWAM_VALTYPE_I64),
 
-    /* --- Atomic RMW ADD: W=1 (4 scenarios each) --- */
+    
     SWAM_ATOMIC_W1_SCENARIOS(182U, SWAM_OP_I32_ATOMIC_RMW8_ADD_U, SWAM_OPCLASS_ATOMIC_RMW,
                              SWAM_VALTYPE_I32),
     SWAM_ATOMIC_W1_SCENARIOS(186U, SWAM_OP_I64_ATOMIC_RMW8_ADD_U, SWAM_OPCLASS_ATOMIC_RMW,
                              SWAM_VALTYPE_I64),
 
-    /* --- Atomic RMW ADD: W=2 (7 scenarios each) --- */
+    
     SWAM_ATOMIC_ALIGN_SCENARIOS(190U, SWAM_OP_I32_ATOMIC_RMW16_ADD_U,
                                 SWAM_OPCLASS_ATOMIC_RMW, 2U, SWAM_VALTYPE_I32),
     SWAM_ATOMIC_ALIGN_SCENARIOS(197U, SWAM_OP_I64_ATOMIC_RMW16_ADD_U,
                                 SWAM_OPCLASS_ATOMIC_RMW, 2U, SWAM_VALTYPE_I64),
 
-    /* --- Atomic RMW ADD: W=4 (7 scenarios each) --- */
+    
     SWAM_ATOMIC_ALIGN_SCENARIOS(204U, SWAM_OP_I32_ATOMIC_RMW_ADD,
                                 SWAM_OPCLASS_ATOMIC_RMW, 4U, SWAM_VALTYPE_I32),
     SWAM_ATOMIC_ALIGN_SCENARIOS(211U, SWAM_OP_I64_ATOMIC_RMW32_ADD_U,
                                 SWAM_OPCLASS_ATOMIC_RMW, 4U, SWAM_VALTYPE_I64),
 
-    /* --- Atomic RMW ADD: W=8 (7 scenarios each) --- */
+    
     SWAM_ATOMIC_ALIGN_SCENARIOS(218U, SWAM_OP_I64_ATOMIC_RMW_ADD,
                                 SWAM_OPCLASS_ATOMIC_RMW, 8U, SWAM_VALTYPE_I64),
 
-    /* --- Atomic RMW SUB: W=1 (4 scenarios each) --- */
+    
     SWAM_ATOMIC_W1_SCENARIOS(225U, SWAM_OP_I32_ATOMIC_RMW8_SUB_U, SWAM_OPCLASS_ATOMIC_RMW,
                              SWAM_VALTYPE_I32),
     SWAM_ATOMIC_W1_SCENARIOS(229U, SWAM_OP_I64_ATOMIC_RMW8_SUB_U, SWAM_OPCLASS_ATOMIC_RMW,
                              SWAM_VALTYPE_I64),
 
-    /* --- Atomic RMW SUB: W=2 (7 scenarios each) --- */
+    
     SWAM_ATOMIC_ALIGN_SCENARIOS(233U, SWAM_OP_I32_ATOMIC_RMW16_SUB_U,
                                 SWAM_OPCLASS_ATOMIC_RMW, 2U, SWAM_VALTYPE_I32),
     SWAM_ATOMIC_ALIGN_SCENARIOS(240U, SWAM_OP_I64_ATOMIC_RMW16_SUB_U,
                                 SWAM_OPCLASS_ATOMIC_RMW, 2U, SWAM_VALTYPE_I64),
 
-    /* --- Atomic RMW SUB: W=4 (7 scenarios each) --- */
+    
     SWAM_ATOMIC_ALIGN_SCENARIOS(247U, SWAM_OP_I32_ATOMIC_RMW_SUB,
                                 SWAM_OPCLASS_ATOMIC_RMW, 4U, SWAM_VALTYPE_I32),
     SWAM_ATOMIC_ALIGN_SCENARIOS(254U, SWAM_OP_I64_ATOMIC_RMW32_SUB_U,
                                 SWAM_OPCLASS_ATOMIC_RMW, 4U, SWAM_VALTYPE_I64),
 
-    /* --- Atomic RMW SUB: W=8 (7 scenarios each) --- */
+    
     SWAM_ATOMIC_ALIGN_SCENARIOS(261U, SWAM_OP_I64_ATOMIC_RMW_SUB,
                                 SWAM_OPCLASS_ATOMIC_RMW, 8U, SWAM_VALTYPE_I64),
 
-    /* --- Atomic RMW AND: W=1 (4 scenarios each) --- */
+    
     SWAM_ATOMIC_W1_SCENARIOS(268U, SWAM_OP_I32_ATOMIC_RMW8_AND_U, SWAM_OPCLASS_ATOMIC_RMW,
                              SWAM_VALTYPE_I32),
     SWAM_ATOMIC_W1_SCENARIOS(272U, SWAM_OP_I64_ATOMIC_RMW8_AND_U, SWAM_OPCLASS_ATOMIC_RMW,
                              SWAM_VALTYPE_I64),
 
-    /* --- Atomic RMW AND: W=2 (7 scenarios each) --- */
+    
     SWAM_ATOMIC_ALIGN_SCENARIOS(276U, SWAM_OP_I32_ATOMIC_RMW16_AND_U,
                                 SWAM_OPCLASS_ATOMIC_RMW, 2U, SWAM_VALTYPE_I32),
     SWAM_ATOMIC_ALIGN_SCENARIOS(283U, SWAM_OP_I64_ATOMIC_RMW16_AND_U,
                                 SWAM_OPCLASS_ATOMIC_RMW, 2U, SWAM_VALTYPE_I64),
 
-    /* --- Atomic RMW AND: W=4 (7 scenarios each) --- */
+    
     SWAM_ATOMIC_ALIGN_SCENARIOS(290U, SWAM_OP_I32_ATOMIC_RMW_AND,
                                 SWAM_OPCLASS_ATOMIC_RMW, 4U, SWAM_VALTYPE_I32),
     SWAM_ATOMIC_ALIGN_SCENARIOS(297U, SWAM_OP_I64_ATOMIC_RMW32_AND_U,
                                 SWAM_OPCLASS_ATOMIC_RMW, 4U, SWAM_VALTYPE_I64),
 
-    /* --- Atomic RMW AND: W=8 (7 scenarios each) --- */
+    
     SWAM_ATOMIC_ALIGN_SCENARIOS(304U, SWAM_OP_I64_ATOMIC_RMW_AND,
                                 SWAM_OPCLASS_ATOMIC_RMW, 8U, SWAM_VALTYPE_I64),
 
-    /* --- Atomic RMW OR: W=1 (4 scenarios each) --- */
+    
     SWAM_ATOMIC_W1_SCENARIOS(311U, SWAM_OP_I32_ATOMIC_RMW8_OR_U, SWAM_OPCLASS_ATOMIC_RMW,
                              SWAM_VALTYPE_I32),
     SWAM_ATOMIC_W1_SCENARIOS(315U, SWAM_OP_I64_ATOMIC_RMW8_OR_U, SWAM_OPCLASS_ATOMIC_RMW,
                              SWAM_VALTYPE_I64),
 
-    /* --- Atomic RMW OR: W=2 (7 scenarios each) --- */
+    
     SWAM_ATOMIC_ALIGN_SCENARIOS(319U, SWAM_OP_I32_ATOMIC_RMW16_OR_U,
                                 SWAM_OPCLASS_ATOMIC_RMW, 2U, SWAM_VALTYPE_I32),
     SWAM_ATOMIC_ALIGN_SCENARIOS(326U, SWAM_OP_I64_ATOMIC_RMW16_OR_U,
                                 SWAM_OPCLASS_ATOMIC_RMW, 2U, SWAM_VALTYPE_I64),
 
-    /* --- Atomic RMW OR: W=4 (7 scenarios each) --- */
+    
     SWAM_ATOMIC_ALIGN_SCENARIOS(333U, SWAM_OP_I32_ATOMIC_RMW_OR,
                                 SWAM_OPCLASS_ATOMIC_RMW, 4U, SWAM_VALTYPE_I32),
     SWAM_ATOMIC_ALIGN_SCENARIOS(340U, SWAM_OP_I64_ATOMIC_RMW32_OR_U,
                                 SWAM_OPCLASS_ATOMIC_RMW, 4U, SWAM_VALTYPE_I64),
 
-    /* --- Atomic RMW OR: W=8 (7 scenarios each) --- */
+    
     SWAM_ATOMIC_ALIGN_SCENARIOS(347U, SWAM_OP_I64_ATOMIC_RMW_OR,
                                 SWAM_OPCLASS_ATOMIC_RMW, 8U, SWAM_VALTYPE_I64),
 
-    /* --- Atomic RMW XOR: W=1 (4 scenarios each) --- */
+    
     SWAM_ATOMIC_W1_SCENARIOS(354U, SWAM_OP_I32_ATOMIC_RMW8_XOR_U, SWAM_OPCLASS_ATOMIC_RMW,
                              SWAM_VALTYPE_I32),
     SWAM_ATOMIC_W1_SCENARIOS(358U, SWAM_OP_I64_ATOMIC_RMW8_XOR_U, SWAM_OPCLASS_ATOMIC_RMW,
                              SWAM_VALTYPE_I64),
 
-    /* --- Atomic RMW XOR: W=2 (7 scenarios each) --- */
+    
     SWAM_ATOMIC_ALIGN_SCENARIOS(362U, SWAM_OP_I32_ATOMIC_RMW16_XOR_U,
                                 SWAM_OPCLASS_ATOMIC_RMW, 2U, SWAM_VALTYPE_I32),
     SWAM_ATOMIC_ALIGN_SCENARIOS(369U, SWAM_OP_I64_ATOMIC_RMW16_XOR_U,
                                 SWAM_OPCLASS_ATOMIC_RMW, 2U, SWAM_VALTYPE_I64),
 
-    /* --- Atomic RMW XOR: W=4 (7 scenarios each) --- */
+    
     SWAM_ATOMIC_ALIGN_SCENARIOS(376U, SWAM_OP_I32_ATOMIC_RMW_XOR,
                                 SWAM_OPCLASS_ATOMIC_RMW, 4U, SWAM_VALTYPE_I32),
     SWAM_ATOMIC_ALIGN_SCENARIOS(383U, SWAM_OP_I64_ATOMIC_RMW32_XOR_U,
                                 SWAM_OPCLASS_ATOMIC_RMW, 4U, SWAM_VALTYPE_I64),
 
-    /* --- Atomic RMW XOR: W=8 (7 scenarios each) --- */
+    
     SWAM_ATOMIC_ALIGN_SCENARIOS(390U, SWAM_OP_I64_ATOMIC_RMW_XOR,
                                 SWAM_OPCLASS_ATOMIC_RMW, 8U, SWAM_VALTYPE_I64),
 
-    /* --- Atomic RMW XCHG: W=1 (4 scenarios each) --- */
+    
     SWAM_ATOMIC_W1_SCENARIOS(397U, SWAM_OP_I32_ATOMIC_RMW8_XCHG_U, SWAM_OPCLASS_ATOMIC_RMW,
                              SWAM_VALTYPE_I32),
     SWAM_ATOMIC_W1_SCENARIOS(401U, SWAM_OP_I64_ATOMIC_RMW8_XCHG_U, SWAM_OPCLASS_ATOMIC_RMW,
                              SWAM_VALTYPE_I64),
 
-    /* --- Atomic RMW XCHG: W=2 (7 scenarios each) --- */
+    
     SWAM_ATOMIC_ALIGN_SCENARIOS(405U, SWAM_OP_I32_ATOMIC_RMW16_XCHG_U,
                                 SWAM_OPCLASS_ATOMIC_RMW, 2U, SWAM_VALTYPE_I32),
     SWAM_ATOMIC_ALIGN_SCENARIOS(412U, SWAM_OP_I64_ATOMIC_RMW16_XCHG_U,
                                 SWAM_OPCLASS_ATOMIC_RMW, 2U, SWAM_VALTYPE_I64),
 
-    /* --- Atomic RMW XCHG: W=4 (7 scenarios each) --- */
+    
     SWAM_ATOMIC_ALIGN_SCENARIOS(419U, SWAM_OP_I32_ATOMIC_RMW_XCHG,
                                 SWAM_OPCLASS_ATOMIC_RMW, 4U, SWAM_VALTYPE_I32),
     SWAM_ATOMIC_ALIGN_SCENARIOS(426U, SWAM_OP_I64_ATOMIC_RMW32_XCHG_U,
                                 SWAM_OPCLASS_ATOMIC_RMW, 4U, SWAM_VALTYPE_I64),
 
-    /* --- Atomic RMW XCHG: W=8 (7 scenarios each) --- */
+    
     SWAM_ATOMIC_ALIGN_SCENARIOS(433U, SWAM_OP_I64_ATOMIC_RMW_XCHG,
                                 SWAM_OPCLASS_ATOMIC_RMW, 8U, SWAM_VALTYPE_I64),
 
-    /* --- Atomic Cmpxchg: W=1 (4 scenarios each) --- */
+    
     SWAM_ATOMIC_W1_SCENARIOS(440U, SWAM_OP_I32_ATOMIC_RMW8_CMPXCHG_U,
                              SWAM_OPCLASS_ATOMIC_CMPXCHG, SWAM_VALTYPE_I32),
     SWAM_ATOMIC_W1_SCENARIOS(444U, SWAM_OP_I64_ATOMIC_RMW8_CMPXCHG_U,
                              SWAM_OPCLASS_ATOMIC_CMPXCHG, SWAM_VALTYPE_I64),
 
-    /* --- Atomic Cmpxchg: W=2 (7 scenarios each) --- */
+    
     SWAM_ATOMIC_ALIGN_SCENARIOS(448U, SWAM_OP_I32_ATOMIC_RMW16_CMPXCHG_U,
                                 SWAM_OPCLASS_ATOMIC_CMPXCHG, 2U, SWAM_VALTYPE_I32),
     SWAM_ATOMIC_ALIGN_SCENARIOS(455U, SWAM_OP_I64_ATOMIC_RMW16_CMPXCHG_U,
                                 SWAM_OPCLASS_ATOMIC_CMPXCHG, 2U, SWAM_VALTYPE_I64),
 
-    /* --- Atomic Cmpxchg: W=4 (7 scenarios each) --- */
+    
     SWAM_ATOMIC_ALIGN_SCENARIOS(462U, SWAM_OP_I32_ATOMIC_RMW_CMPXCHG,
                                 SWAM_OPCLASS_ATOMIC_CMPXCHG, 4U, SWAM_VALTYPE_I32),
     SWAM_ATOMIC_ALIGN_SCENARIOS(469U, SWAM_OP_I64_ATOMIC_RMW32_CMPXCHG_U,
                                 SWAM_OPCLASS_ATOMIC_CMPXCHG, 4U, SWAM_VALTYPE_I64),
 
-    /* --- Atomic Cmpxchg: W=8 (7 scenarios each) --- */
+    
     SWAM_ATOMIC_ALIGN_SCENARIOS(476U, SWAM_OP_I64_ATOMIC_RMW_CMPXCHG,
                                 SWAM_OPCLASS_ATOMIC_CMPXCHG, 8U, SWAM_VALTYPE_I64),
 
-    /* --- Wait/Notify scenarios --- */
+    
     SWAM_ATOMIC_ALIGN_SCENARIOS(483U, SWAM_OP_MEMORY_ATOMIC_WAIT32,
                                 SWAM_OPCLASS_ATOMIC_WAIT, 4U, SWAM_VALTYPE_I32),
     SWAM_ATOMIC_ALIGN_SCENARIOS(490U, SWAM_OP_MEMORY_ATOMIC_WAIT64,
@@ -524,7 +528,7 @@ static const SwamScenario swam_scenario_catalog[] = {
     SWAM_ATOMIC_ALIGN_SCENARIOS(497U, SWAM_OP_MEMORY_ATOMIC_NOTIFY,
                                 SWAM_OPCLASS_ATOMIC_NOTIFY, 4U, SWAM_VALTYPE_I32),
 
-    /* --- SIMD v128 non-lane loads: 13 ops x 4 = 52 scenarios --- */
+    
     SWAM_LAYOUT_SCENARIOS(504U, SWAM_OP_V128_LOAD, SWAM_OPCLASS_SIMD_LOAD, 16U, false, SWAM_VALTYPE_V128),
     SWAM_OVERFLOW_SCENARIO(507U, SWAM_OP_V128_LOAD, SWAM_OPCLASS_SIMD_LOAD, 16U, false,
                            SWAM_VALTYPE_V128),
@@ -577,7 +581,7 @@ static const SwamScenario swam_scenario_catalog[] = {
     SWAM_OVERFLOW_SCENARIO(555U, SWAM_OP_V128_LOAD64_ZERO, SWAM_OPCLASS_SIMD_LOAD, 8U, false,
                            SWAM_VALTYPE_V128),
 
-    /* --- SIMD v128 lane loads: 4 ops x 4 = 16 scenarios --- */
+    
     SWAM_LAYOUT_SCENARIOS(556U, SWAM_OP_V128_LOAD8_LANE, SWAM_OPCLASS_SIMD_LOAD_LANE, 1U, false,
                           SWAM_VALTYPE_V128),
     SWAM_OVERFLOW_SCENARIO(559U, SWAM_OP_V128_LOAD8_LANE, SWAM_OPCLASS_SIMD_LOAD_LANE, 1U, false,
@@ -595,12 +599,12 @@ static const SwamScenario swam_scenario_catalog[] = {
     SWAM_OVERFLOW_SCENARIO(571U, SWAM_OP_V128_LOAD64_LANE, SWAM_OPCLASS_SIMD_LOAD_LANE, 8U, false,
                            SWAM_VALTYPE_V128),
 
-    /* --- SIMD v128 store: 1 op x 4 = 4 scenarios --- */
+    
     SWAM_LAYOUT_SCENARIOS(572U, SWAM_OP_V128_STORE, SWAM_OPCLASS_SIMD_STORE, 16U, false, SWAM_VALTYPE_V128),
     SWAM_OVERFLOW_SCENARIO(575U, SWAM_OP_V128_STORE, SWAM_OPCLASS_SIMD_STORE, 16U, false,
                            SWAM_VALTYPE_V128),
 
-    /* --- SIMD v128 lane stores: 4 ops x 4 = 16 scenarios --- */
+    
     SWAM_LAYOUT_SCENARIOS(576U, SWAM_OP_V128_STORE8_LANE, SWAM_OPCLASS_SIMD_STORE_LANE, 1U, false,
                           SWAM_VALTYPE_V128),
     SWAM_OVERFLOW_SCENARIO(579U, SWAM_OP_V128_STORE8_LANE, SWAM_OPCLASS_SIMD_STORE_LANE, 1U, false,
@@ -618,10 +622,29 @@ static const SwamScenario swam_scenario_catalog[] = {
     SWAM_OVERFLOW_SCENARIO(591U, SWAM_OP_V128_STORE64_LANE, SWAM_OPCLASS_SIMD_STORE_LANE, 8U, false,
                            SWAM_VALTYPE_V128),
 
-    /* --- Bulk memory: 3 ops x 3 = 9 scenarios --- */
+    
     SWAM_BULK_SCENARIOS(592U, SWAM_OP_MEMORY_COPY, SWAM_OPCLASS_BULK_COPY),
     SWAM_BULK_SCENARIOS(595U, SWAM_OP_MEMORY_FILL, SWAM_OPCLASS_BULK_FILL),
     SWAM_BULK_SCENARIOS(598U, SWAM_OP_MEMORY_INIT, SWAM_OPCLASS_BULK_INIT),
+
+    
+    SWAM_LAYOUT_SCENARIOS(601U, SWAM_OP_TABLE_GET, SWAM_OPCLASS_TABLE_GET, 1U,
+                          false, SWAM_VALTYPE_FUNCREF),
+    SWAM_LAYOUT_SCENARIOS(604U, SWAM_OP_TABLE_SET, SWAM_OPCLASS_TABLE_SET, 1U,
+                          false, SWAM_VALTYPE_FUNCREF),
+    SWAM_LAYOUT_SCENARIOS(607U, SWAM_OP_TABLE_FILL, SWAM_OPCLASS_TABLE_FILL, 1U,
+                          false, SWAM_VALTYPE_FUNCREF),
+    SWAM_LAYOUT_SCENARIOS(610U, SWAM_OP_TABLE_COPY, SWAM_OPCLASS_TABLE_COPY, 1U,
+                          false, SWAM_VALTYPE_FUNCREF),
+    SWAM_SCENARIO_ENTRY(613U, SWAM_OP_TABLE_GROW, SWAM_OPCLASS_TABLE_GROW,
+                        SWAM_LAYOUT_INTERIOR, SWAM_EXPECT_UNKNOWN, 1U, false,
+                        SWAM_VALTYPE_FUNCREF, SWAM_WRAP_NO_WRAP, SWAM_ALIGN_NA),
+    SWAM_SCENARIO_ENTRY(614U, SWAM_OP_TABLE_GROW, SWAM_OPCLASS_TABLE_GROW,
+                        SWAM_LAYOUT_BOUNDARY, SWAM_EXPECT_UNKNOWN, 1U, false,
+                        SWAM_VALTYPE_FUNCREF, SWAM_WRAP_NO_WRAP, SWAM_ALIGN_NA),
+    SWAM_SCENARIO_ENTRY(615U, SWAM_OP_TABLE_GROW, SWAM_OPCLASS_TABLE_GROW,
+                        SWAM_LAYOUT_OOB, SWAM_EXPECT_UNKNOWN, 1U, false,
+                        SWAM_VALTYPE_FUNCREF, SWAM_WRAP_NO_WRAP, SWAM_ALIGN_NA),
 };
 
 #undef SWAM_BULK_SCENARIOS
